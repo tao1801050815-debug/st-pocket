@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../services/github_updater.dart';
 import '../state/app_state.dart';
 import '../widgets/liquid_glass.dart';
 import 'characters_screen.dart';
@@ -16,6 +17,41 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tabIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleAutoUpdateCheck();
+  }
+
+  Future<void> _scheduleAutoUpdateCheck() async {
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    if (!mounted) return;
+    final s = widget.appState.settings;
+    if (!s.autoCheckUpdate || s.githubRepo.trim().isEmpty) return;
+
+    try {
+      final info = await GithubUpdater.fetchLatestRelease(s.githubRepo);
+      if (!mounted) return;
+      final hasUpdate =
+          GithubUpdater.isNewer(info.tagName, GithubUpdater.currentVersion);
+      if (!hasUpdate) return;
+      if (s.ignoredUpdateTag == info.tagName) return;
+
+      await GithubUpdater.showUpdateDialog(
+        context,
+        info: info,
+        hasUpdate: true,
+        onIgnoreVersion: () {
+          widget.appState.updateSettings(
+            widget.appState.settings.copyWith(ignoredUpdateTag: info.tagName),
+          );
+        },
+      );
+    } catch (_) {
+      // 启动静默检查失败时不打扰用户
+    }
+  }
 
   static const _tabs = [
     (icon: Icons.auto_stories_outlined, activeIcon: Icons.auto_stories_rounded, label: '角色'),

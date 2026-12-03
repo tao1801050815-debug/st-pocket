@@ -175,10 +175,20 @@ void main() {
     expect(migrated.model, 'demo-model');
   });
 
-  test('GithubUpdater 版本号比较正确', () {
-    expect(GithubUpdater.isNewer('v1.1.1', '1.1.0'), isTrue);
+  test('GithubUpdater 版本号比较与双端下载地址分流正确', () {
+    expect(GithubUpdater.isNewer('v1.1.3', '1.1.2'), isTrue);
     expect(GithubUpdater.isNewer('v1.2.0', '1.1.9'), isTrue);
-    expect(GithubUpdater.isNewer('v1.1.0', '1.1.0'), isFalse);
-    expect(GithubUpdater.isNewer('v1.0.9', '1.1.0'), isFalse);
+    expect(GithubUpdater.isNewer('v1.1.2', '1.1.2'), isFalse);
+    expect(GithubUpdater.isNewer('v1.0.9', '1.1.2'), isFalse);
+
+    const release = GithubReleaseInfo(
+      tagName: 'v1.1.2',
+      body: 'test',
+      htmlUrl: 'https://github.com/u/r/releases/tag/v1.1.2',
+      apkDownloadUrl: 'https://github.com/u/r/releases/download/v1.1.2/app.apk',
+      ipaDownloadUrl: 'https://github.com/u/r/releases/download/v1.1.2/app.ipa',
+    );
+    expect(release.preferredDownloadUrl(isIosOverride: true), endsWith('.ipa'));
+    expect(release.preferredDownloadUrl(isIosOverride: false), endsWith('.apk'));
   });
 }

@@ -85,6 +85,8 @@ class AppSettings {
   final List<String> globalWorldNames;
   final String themeId;
   final String githubRepo;
+  final bool autoCheckUpdate;
+  final String ignoredUpdateTag;
   final PromptPreset? activePreset;
   final List<RegexRule> regexRules;
 
@@ -102,6 +104,8 @@ class AppSettings {
     this.globalWorldNames = const [],
     this.themeId = 'crimson_gold',
     this.githubRepo = 'tao1801050815-debug/st-pocket',
+    this.autoCheckUpdate = true,
+    this.ignoredUpdateTag = '',
     this.activePreset,
     this.regexRules = const [],
   });
@@ -185,6 +189,8 @@ class AppSettings {
     List<String>? globalWorldNames,
     String? themeId,
     String? githubRepo,
+    bool? autoCheckUpdate,
+    String? ignoredUpdateTag,
     PromptPreset? activePreset,
     bool clearActivePreset = false,
     List<RegexRule>? regexRules,
@@ -222,6 +228,8 @@ class AppSettings {
       globalWorldNames: globalWorldNames ?? this.globalWorldNames,
       themeId: themeId ?? this.themeId,
       githubRepo: githubRepo ?? this.githubRepo,
+      autoCheckUpdate: autoCheckUpdate ?? this.autoCheckUpdate,
+      ignoredUpdateTag: ignoredUpdateTag ?? this.ignoredUpdateTag,
       activePreset:
           clearActivePreset ? null : (activePreset ?? this.activePreset),
       regexRules: regexRules ?? this.regexRules,
@@ -242,6 +250,8 @@ class AppSettings {
         'globalWorldNames': globalWorldNames,
         'themeId': themeId,
         'githubRepo': githubRepo,
+        'autoCheckUpdate': autoCheckUpdate,
+        'ignoredUpdateTag': ignoredUpdateTag,
         'activePreset': activePreset?.toJson(),
         'regexRules': regexRules.map((r) => r.toJson()).toList(),
       };
@@ -301,6 +311,8 @@ class AppSettings {
           globals is List ? globals.whereType<String>().toList() : const [],
       themeId: json['themeId'] as String? ?? 'crimson_gold',
       githubRepo: json['githubRepo'] as String? ?? 'tao1801050815-debug/st-pocket',
+      autoCheckUpdate: json['autoCheckUpdate'] as bool? ?? true,
+      ignoredUpdateTag: json['ignoredUpdateTag'] as String? ?? '',
       activePreset: preset,
       regexRules: rules,
     );

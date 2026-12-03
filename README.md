@@ -2,7 +2,7 @@
   <img src="assets/app_icon.png" alt="ST Pocket 封面" width="220" />
 </p>
 
-# ST Pocket `v1.1.1` — 魔法典籍 × 液态玻璃 SillyTavern 独立移动客户端
+# ST Pocket `v1.1.2` — 魔法典籍 × 液态玻璃 SillyTavern 独立移动客户端
 
 > **无需连接电脑**的轻量级 Flutter 双端（Android / iOS）角色扮演与文字冒险客户端，原生兼容 SillyTavern 角色卡、世界书、预设与正则规则，支持整机 ZIP 备份恢复与 GitHub Actions 一键自动打包更新。
 
@@ -63,6 +63,10 @@
 ---
 
 ## 更新日志
+
+### v1.1.2
+- 修复：检查更新按当前平台自动分流（iOS 自动复制 `.ipa` 下载地址，Android 自动复制 `.apk` 下载地址）
+- 新增：启动 App 时自动静默检查 GitHub 新版本并弹窗提醒（支持「忽略此版」与设置开关）
 
 ### v1.1.1
 - 新增：修仙 × 魔法 × RPG 融合风格正式 App 桌面图标（Android / iOS 全尺寸适配）与仓库封面图

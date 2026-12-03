@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/api_profile.dart';
 import '../models/regex_rule.dart';
@@ -473,51 +472,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (!mounted) return;
       final hasUpdate =
           GithubUpdater.isNewer(info.tagName, GithubUpdater.currentVersion);
-      final downloadUrl = info.apkDownloadUrl ?? info.htmlUrl;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(hasUpdate ? '发现新版本 ${info.tagName}' : '当前已是最新版'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '当前版本：v${GithubUpdater.currentVersion}\n最新版本：${info.tagName}',
-                ),
-                if (info.body.trim().isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    info.body.trim(),
-                    style: const TextStyle(fontSize: 12.5, height: 1.45),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                SelectableText(
-                  downloadUrl,
-                  style: const TextStyle(fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: downloadUrl));
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('已复制下载链接，在浏览器打开即可更新')),
-                );
-              },
-              child: const Text('复制下载链接'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('关闭'),
-            ),
-          ],
-        ),
+      await GithubUpdater.showUpdateDialog(
+        context,
+        info: info,
+        hasUpdate: hasUpdate,
       );
     } catch (e) {
       if (mounted) {
@@ -1084,7 +1042,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         color: magic.textSecondary,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('启动时自动检查更新'),
+                      subtitle: const Text('有新版本时自动弹窗，按系统匹配 iOS IPA / Android APK'),
+                      value: s.autoCheckUpdate,
+                      onChanged: (v) => widget.appState.updateSettings(
+                        s.copyWith(autoCheckUpdate: v),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
                     Row(
                       children: [
                         Expanded(

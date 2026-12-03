@@ -1,5 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
 
 class GithubReleaseInfo {
   final String tagName;
@@ -15,10 +18,27 @@ class GithubReleaseInfo {
     this.apkDownloadUrl,
     this.ipaDownloadUrl,
   });
+
+  /// 按当前运行平台返回最匹配的安装包下载链接（iOS 优先 IPA，Android 优先 APK）。
+  String preferredDownloadUrl({bool? isIosOverride}) {
+    final isIos = isIosOverride ?? Platform.isIOS;
+    if (isIos) {
+      return ipaDownloadUrl ?? htmlUrl;
+    }
+    return apkDownloadUrl ?? htmlUrl;
+  }
+
+  String platformAssetLabel({bool? isIosOverride}) {
+    final isIos = isIosOverride ?? Platform.isIOS;
+    if (isIos) {
+      return ipaDownloadUrl != null ? 'iOS IPA 安装包' : 'Release 发布页';
+    }
+    return apkDownloadUrl != null ? 'Android APK 安装包' : 'Release 发布页';
+  }
 }
 
 class GithubUpdater {
-  static const String currentVersion = '1.1.1';
+  static const String currentVersion = '1.1.2';
 
   static String _normalizeVersion(String raw) {
     final s = raw.trim().toLowerCase();
@@ -86,6 +106,73 @@ class GithubUpdater {
       htmlUrl: (data['html_url'] ?? '').toString(),
       apkDownloadUrl: apkUrl,
       ipaDownloadUrl: ipaUrl,
+    );
+  }
+
+  /// 统一的平台感知更新弹窗（支持自动弹窗与手动检查复用）
+  static Future<void> showUpdateDialog(
+    BuildContext context, {
+    required GithubReleaseInfo info,
+    required bool hasUpdate,
+    VoidCallback? onIgnoreVersion,
+  }) async {
+    final downloadUrl = info.preferredDownloadUrl();
+    final assetLabel = info.platformAssetLabel();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(hasUpdate ? '发现新版本 ${info.tagName}' : '当前已是最新版'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '当前版本：v$currentVersion\n最新版本：${info.tagName}\n当前平台：$assetLabel',
+              ),
+              if (info.body.trim().isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  info.body.trim(),
+                  style: const TextStyle(fontSize: 12.5, height: 1.45),
+                ),
+              ],
+              const SizedBox(height: 10),
+              SelectableText(
+                downloadUrl,
+                style: const TextStyle(fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          if (hasUpdate && onIgnoreVersion != null)
+            TextButton(
+              onPressed: () {
+                onIgnoreVersion();
+                Navigator.pop(ctx);
+              },
+              child: const Text('忽略此版'),
+            ),
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: downloadUrl));
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('已复制 $assetLabel 链接，在浏览器打开即可下载更新'),
+                ),
+              );
+            },
+            child: Text('复制 $assetLabel 链接'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
     );
   }
 }

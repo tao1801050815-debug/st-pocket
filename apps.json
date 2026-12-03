@@ -16,12 +16,19 @@
       "localizedDescription": "无需连接电脑的独立 SillyTavern 手机端，支持 PNG/JSON 角色卡导入、3 轮递归世界书、SillyTavern 预设与正则、多 API 配置档、思维链折叠与修仙面板原生渲染，内置 5 套魔法典籍主题与高透液态玻璃 UI。",
       "iconURL": "https://raw.githubusercontent.com/tao1801050815-debug/st-pocket/main/assets/app_icon.png",
       "tintColor": "#B71C2E",
-      "version": "1.1.2",
-      "versionDate": "2026-12-03T11:36:00+08:00",
-      "versionDescription": "1. 修复 iOS/Android 检查更新按平台自动分流（iOS 匹配 .ipa，Android 匹配 .apk）\n2. 新增启动 App 自动静默检查更新弹窗\n3. 内置全能签/AltStore 软件源支持",
-      "downloadURL": "https://github.com/tao1801050815-debug/st-pocket/releases/download/v1.1.2/ST-Pocket-iOS-Unsigned.ipa",
-      "size": 25000000,
+      "version": "1.1.3",
+      "versionDate": "2026-12-03T03:59:57Z",
+      "versionDescription": "ST Pocket v1.1.3 自动构建发布版本",
+      "downloadURL": "https://github.com/tao1801050815-debug/st-pocket/releases/download/v1.1.3/ST-Pocket-iOS-Unsigned.ipa",
+      "size": 12973886,
       "versions": [
+        {
+          "version": "1.1.3",
+          "date": "2026-12-03T03:59:57Z",
+          "localizedDescription": "ST Pocket v1.1.3 自动构建发布版本",
+          "downloadURL": "https://github.com/tao1801050815-debug/st-pocket/releases/download/v1.1.3/ST-Pocket-iOS-Unsigned.ipa",
+          "size": 12973886
+        },
         {
           "version": "1.1.2",
           "date": "2026-12-03T11:36:00+08:00",

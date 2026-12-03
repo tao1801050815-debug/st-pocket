@@ -1,0 +1,186 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import '../models/api_profile.dart';
+import '../models/character.dart';
+import '../models/prompt_preset.dart';
+import '../models/regex_rule.dart';
+import '../models/world_info.dart';
+import '../services/direct_llm_client.dart';
+import '../services/local_repository.dart';
+import '../theme/magic_theme.dart';
+
+class AppState extends ChangeNotifier {
+  final LocalRepository repo = LocalRepository();
+  final DirectLlmClient llm = DirectLlmClient();
+
+  AppSettings _settings = const AppSettings();
+  List<StCharacter> _characters = const [];
+  List<WorldInfoBook> _worldBooks = const [];
+  List<String> _availableModels = const [];
+  bool _initialized = false;
+
+  AppSettings get settings => _settings;
+  MagicThemeSpec get magicTheme => MagicThemes.byId(_settings.themeId);
+  List<StCharacter> get characters => _characters;
+  List<WorldInfoBook> get worldBooks => _worldBooks;
+  List<String> get availableModels => _availableModels;
+  bool get initialized => _initialized;
+
+  Future<void> init() async {
+    _settings = await repo.loadSettings();
+    _characters = await repo.loadCharacters();
+    _worldBooks = await repo.loadWorldBooks();
+    _initialized = true;
+    notifyListeners();
+  }
+
+  Future<void> updateSettings(AppSettings next) async {
+    _settings = next;
+    await repo.saveSettings(next);
+    notifyListeners();
+  }
+
+  Future<void> toggleGlobalWorld(String worldName) async {
+    final set = _settings.globalWorldNames.toSet();
+    if (set.contains(worldName)) {
+      set.remove(worldName);
+    } else {
+      set.add(worldName);
+    }
+    await updateSettings(_settings.copyWith(globalWorldNames: set.toList()));
+  }
+
+  Future<StCharacter> importCharacter({
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    final imported =
+        await repo.importCharacterBytes(bytes: bytes, fileName: fileName);
+    _characters = await repo.loadCharacters();
+    notifyListeners();
+    return imported;
+  }
+
+  Future<void> deleteCharacter(StCharacter character) async {
+    await repo.deleteCharacter(character);
+    _characters = await repo.loadCharacters();
+    notifyListeners();
+  }
+
+  Future<void> bindWorldToCharacter(
+    StCharacter character,
+    String? worldName,
+  ) async {
+    final updated = character.copyWith(
+      boundWorldName: worldName,
+      clearBoundWorld: worldName == null || worldName.isEmpty,
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    await repo.saveCharacter(updated);
+    _characters = await repo.loadCharacters();
+    notifyListeners();
+  }
+
+  Future<WorldInfoBook> importWorldBook({
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    final book =
+        await repo.importWorldBookBytes(bytes: bytes, fileName: fileName);
+    _worldBooks = await repo.loadWorldBooks();
+    notifyListeners();
+    return book;
+  }
+
+  Future<void> deleteWorldBook(String name) async {
+    await repo.deleteWorldBook(name);
+    if (_settings.globalWorldNames.contains(name)) {
+      await toggleGlobalWorld(name);
+    }
+    _worldBooks = await repo.loadWorldBooks();
+    notifyListeners();
+  }
+
+  Future<PromptPreset> importSillyTavernPreset({
+    required Uint8List bytes,
+    required String fileName,
+  }) async {
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('预设 JSON 格式无效');
+    }
+    final preset = PromptPreset.fromSillyTavernJson(fileName, decoded);
+    var next = _settings.copyWith(activePreset: preset);
+    if (preset.temperature != null) {
+      next = next.copyWith(temperature: preset.temperature);
+    }
+    if (preset.topP != null) {
+      next = next.copyWith(topP: preset.topP);
+    }
+    if (preset.maxTokens != null && preset.maxTokens! >= 512) {
+      next = next.copyWith(maxTokens: preset.maxTokens);
+    }
+    if (preset.maxContext != null && preset.maxContext! >= 4096) {
+      next = next.copyWith(maxContext: preset.maxContext);
+    }
+    await updateSettings(next);
+    return preset;
+  }
+
+  Future<int> importRegexRulesJson(Uint8List bytes) async {
+    final decoded = jsonDecode(utf8.decode(bytes));
+    final imported = <RegexRule>[];
+    if (decoded is List) {
+      for (final item in decoded.whereType<Map<String, dynamic>>()) {
+        imported.add(RegexRule.fromJson(item));
+      }
+    } else if (decoded is Map<String, dynamic>) {
+      imported.add(RegexRule.fromJson(decoded));
+    } else {
+      throw const FormatException('正则 JSON 格式无效');
+    }
+    if (imported.isEmpty) {
+      throw const FormatException('未在文件中找到有效正则规则');
+    }
+    final merged = [..._settings.regexRules, ...imported];
+    await updateSettings(_settings.copyWith(regexRules: merged));
+    return imported.length;
+  }
+
+  Future<Uint8List> exportBackupZip() {
+    return repo.exportBackupZip(_settings);
+  }
+
+  Future<void> restoreBackupZip(Uint8List zipBytes) async {
+    final restored = await repo.importBackupZip(zipBytes);
+    if (restored != null) {
+      _settings = restored;
+    } else {
+      _settings = await repo.loadSettings();
+    }
+    _characters = await repo.loadCharacters();
+    _worldBooks = await repo.loadWorldBooks();
+    notifyListeners();
+  }
+
+  Future<List<String>> refreshModels() async {
+    final list = await llm.fetchModels(_settings);
+    _availableModels = list;
+    notifyListeners();
+    return list;
+  }
+
+  List<WorldInfoEntry> collectWorldEntriesForCharacter(StCharacter character) {
+    final targetNames = <String>{
+      ..._settings.globalWorldNames,
+      if (character.boundWorldName != null) character.boundWorldName!,
+    };
+    final result = <WorldInfoEntry>[];
+    for (final book in _worldBooks) {
+      if (targetNames.contains(book.name)) {
+        result.addAll(book.entries);
+      }
+    }
+    return result;
+  }
+}

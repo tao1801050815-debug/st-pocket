@@ -70,11 +70,14 @@ jobs:
           path: build/ios/ipa/ST-Pocket-iOS-Unsigned.ipa
 
   release:
-    name: Publish GitHub Release
+    name: Publish GitHub Release & Update iOS Source
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [ build_android, build_ios_unsigned ]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
@@ -86,3 +89,50 @@ jobs:
           files: |
             release-assets/ST-Pocket-Android.apk
             release-assets/ST-Pocket-iOS-Unsigned.ipa
+      - name: Update apps.json for ESign / AltStore
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, datetime
+
+          tag = os.environ["TAG_NAME"]
+          version = tag.lstrip("v")
+          repo = os.environ["REPO"]
+          ipa_path = "release-assets/ST-Pocket-iOS-Unsigned.ipa"
+          ipa_size = os.path.getsize(ipa_path) if os.path.exists(ipa_path) else 25000000
+          now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          download_url = f"https://github.com/{repo}/releases/download/{tag}/ST-Pocket-iOS-Unsigned.ipa"
+
+          with open("apps.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+
+          app = data["apps"][0]
+          app["version"] = version
+          app["versionDate"] = now_iso
+          app["downloadURL"] = download_url
+          app["size"] = ipa_size
+          app["versionDescription"] = f"ST Pocket {tag} 自动构建发布版本"
+
+          versions = [v for v in app.get("versions", []) if v.get("version") != version]
+          versions.insert(0, {
+              "version": version,
+              "date": now_iso,
+              "localizedDescription": f"ST Pocket {tag} 自动构建发布版本",
+              "downloadURL": download_url,
+              "size": ipa_size,
+          })
+          app["versions"] = versions[:10]
+
+          with open("apps.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          PY
+      - name: Commit updated apps.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add apps.json
+          git diff --cached --quiet || git commit -m "chore: update iOS source apps.json for ${{ github.ref_name }} [skip ci]"
+          git push origin main

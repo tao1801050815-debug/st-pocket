@@ -38,7 +38,13 @@
 
 ## 快速使用
 
-1. **安装 App**：前往本仓库右侧 **Releases**（或 **Actions** 构建产物）下载最新的 `ST-Pocket-Android.apk` 或 `ST-Pocket-iOS-Unsigned.ipa`。
+1. **安装 App**：
+   - **Android**：前往本仓库右侧 **Releases** 下载最新的 `ST-Pocket-Android.apk` 直接安装；
+   - **iOS（推荐软件源订阅，一键更新）**：在 **全能签（ESign）/ 轻松签 / AltStore / SideStore / Feather** 中添加软件源地址：
+     ```text
+     https://raw.githubusercontent.com/tao1801050815-debug/st-pocket/main/apps.json
+     ```
+     添加后直接搜索 **ST Pocket** 下载签名安装，以后每次发布新版本在软件源里刷新即可一键覆盖更新（无需手动导 IPA）。
 2. **配置 API**：打开 App → 底部 **「设置」** → 填好 OpenAI 兼容 `Base URL`、`API Key` 与模型名（可点击「拉取列表」或新增多组配置档）。
 3. **导入角色卡 / 世界书 / 预设 / 正则**：
    - 底部 **「角色」** → 右上角 **「导入角色」** 选择 `.png` / `.json`（聊天软件传 `.png` 需发**原图/文件**）；

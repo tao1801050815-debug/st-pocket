@@ -176,10 +176,10 @@ void main() {
   });
 
   test('GithubUpdater 版本号比较与双端下载地址分流正确', () {
-    expect(GithubUpdater.isNewer('v1.1.3', '1.1.2'), isTrue);
+    expect(GithubUpdater.isNewer('v1.1.4', '1.1.3'), isTrue);
     expect(GithubUpdater.isNewer('v1.2.0', '1.1.9'), isTrue);
-    expect(GithubUpdater.isNewer('v1.1.2', '1.1.2'), isFalse);
-    expect(GithubUpdater.isNewer('v1.0.9', '1.1.2'), isFalse);
+    expect(GithubUpdater.isNewer('v1.1.3', '1.1.3'), isFalse);
+    expect(GithubUpdater.isNewer('v1.0.9', '1.1.3'), isFalse);
 
     const release = GithubReleaseInfo(
       tagName: 'v1.1.2',

@@ -15,6 +15,14 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于连接局域网内的 SillyTavern 服务</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>esign</string>
+		<string>altstore</string>
+		<string>sidestore</string>
+		<string>apple-magnifier</string>
+		<string>https</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

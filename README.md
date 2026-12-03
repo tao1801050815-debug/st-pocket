@@ -2,7 +2,7 @@
   <img src="assets/app_icon.png" alt="ST Pocket 封面" width="220" />
 </p>
 
-# ST Pocket `v1.1.4` — 魔法典籍 × 液态玻璃 SillyTavern 独立移动客户端
+# ST Pocket `v1.1.5` — 魔法典籍 × 液态玻璃 SillyTavern 独立移动客户端
 
 > **无需连接电脑**的轻量级 Flutter 双端（Android / iOS）角色扮演与文字冒险客户端，原生兼容 SillyTavern 角色卡、世界书、预设与正则规则，支持整机 ZIP 备份恢复与 GitHub Actions 一键自动打包更新。
 
@@ -69,6 +69,12 @@
 ---
 
 ## 更新日志
+
+### v1.1.5
+- 新增：聊天页顶部液态玻璃 Token 消耗、估算费用与 API 剩余余额实时状态条（点击可展开本轮/会话/累计消耗详情弹窗）
+- 新增：多平台 API 剩余余额一键查询（支持 DeepSeek 官方、OpenRouter、硅基流动及通用 One-API/New-API 中转站）
+- 新增：自定义单价、货币与手动预算/赠金自动扣减（适合 Gemini 每月 \$10 赠金或 OpenAI 官方等不支持 Key 直查余额的接口）
+- 新增：SSE 流式对话自动请求并捕获服务端精确 `usage`，不返回时自动按中英混排本地估算兜底
 
 ### v1.1.4
 - 新增：角色卡支持导入 `.txt` / `.md` 文本文件（自动兼容 JSON 格式文本与纯文本设定）

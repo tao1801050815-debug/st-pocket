@@ -3,10 +3,12 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/api_profile.dart';
 import '../models/regex_rule.dart';
+import '../models/usage_stats.dart';
 import '../services/github_updater.dart';
 import '../state/app_state.dart';
 import '../theme/magic_theme.dart';
 import '../widgets/liquid_glass.dart';
+import '../widgets/usage_dialogs.dart';
 
 class SettingsScreen extends StatefulWidget {
   final AppState appState;
@@ -705,6 +707,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 14),
+                    Divider(
+                      height: 1,
+                      color: magic.glassBorder.withValues(alpha: 0.22),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildUsageBalanceCard(magic, s),
                   ],
                 ),
               ),
@@ -998,6 +1007,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         s.copyWith(enableStreaming: v),
                       ),
                     ),
+                    Divider(
+                      height: 1,
+                      color: magic.glassBorder.withValues(alpha: 0.2),
+                    ),
+                    SwitchListTile(
+                      title: const Text('聊天页显示 Token 与余额条'),
+                      subtitle: const Text('顶部实时展示消耗 Token、估算费用与 API 余额'),
+                      value: s.showUsageBar,
+                      onChanged: (v) => widget.appState.updateSettings(
+                        s.copyWith(showUsageBar: v),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1091,6 +1112,134 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildUsageBalanceCard(MagicThemeSpec magic, AppSettings s) {
+    final stats = widget.appState.currentProfileUsage;
+    final balance = widget.appState.currentProfileBalance;
+    final price = ModelPricingCatalog.resolve(s.activeProfile);
+    final refreshing = widget.appState.refreshingBalance;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: magic.accentGold.withValues(alpha: magic.isLight ? 0.1 : 0.08),
+        border: Border.all(
+          color: magic.accentGold.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.account_balance_wallet_outlined,
+                size: 16,
+                color: magic.accentGold,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  balance == null
+                      ? 'API 余额与消耗统计'
+                      : '${balance.providerLabel} · ${balance.shortDisplay}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: magic.textPrimary,
+                  ),
+                ),
+              ),
+              FilledButton.tonal(
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                onPressed: refreshing
+                    ? null
+                    : () async {
+                        await _saveApiFields();
+                        try {
+                          final info =
+                              await widget.appState.refreshCurrentBalance();
+                          if (mounted && !info.supported) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(info.message)),
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('查询余额失败：$e')),
+                            );
+                          }
+                        }
+                      },
+                child: refreshing
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('刷新余额', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          if (balance != null && balance.message.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              balance.message,
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.35,
+                color: magic.textSecondary,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '累计消耗：${ModelPricingCatalog.formatTokens(stats.totalTokens)} tok · ${ModelPricingCatalog.formatMoney(stats.totalCost, stats.currency)}（${stats.requestCount} 次）\n'
+                  '当前计费：${price.label}（${price.currency}${price.inputPerMillion}/${price.outputPerMillion} 每1M）',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.4,
+                    color: magic.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              ActionChip(
+                avatar: Icon(
+                  Icons.tune_rounded,
+                  size: 15,
+                  color: magic.accentGold,
+                ),
+                label: const Text('单价 / 手动预算', style: TextStyle(fontSize: 11.5)),
+                onPressed: () =>
+                    showPricingBudgetDialog(context, widget.appState),
+              ),
+              if (stats.requestCount > 0)
+                ActionChip(
+                  avatar: const Icon(Icons.restart_alt_rounded, size: 15),
+                  label: const Text('清零累计', style: TextStyle(fontSize: 11.5)),
+                  onPressed: () => widget.appState.resetCurrentProfileUsage(),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

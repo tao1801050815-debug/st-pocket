@@ -6,7 +6,9 @@ import 'package:sillytavern_mobile/models/character.dart';
 import 'package:sillytavern_mobile/models/chat_message.dart';
 import 'package:sillytavern_mobile/models/prompt_preset.dart';
 import 'package:sillytavern_mobile/models/regex_rule.dart';
+import 'package:sillytavern_mobile/models/usage_stats.dart';
 import 'package:sillytavern_mobile/models/world_info.dart';
+import 'package:sillytavern_mobile/services/balance_service.dart';
 import 'package:sillytavern_mobile/services/github_updater.dart';
 import 'package:sillytavern_mobile/services/local_repository.dart';
 import 'package:sillytavern_mobile/services/png_card_parser.dart';
@@ -208,5 +210,45 @@ void main() {
     );
     expect(release.preferredDownloadUrl(isIosOverride: true), endsWith('.ipa'));
     expect(release.preferredDownloadUrl(isIosOverride: false), endsWith('.apk'));
+  });
+
+  test('ModelPricingCatalog 与 BalanceService 正确计算费用、估算 Token 与手动预算扣减', () {
+    const dsProfile = ApiProfile(
+      id: 'ds',
+      name: 'DeepSeek',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-chat',
+    );
+    final dsPrice = ModelPricingCatalog.resolve(dsProfile);
+    expect(dsPrice.currency, '¥');
+    expect(dsPrice.calculateCost(500000, 250000), closeTo(3.0, 0.0001));
+
+    const geminiProfile = ApiProfile(
+      id: 'gem',
+      name: 'Gemini',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      model: 'gemini-2.5-flash',
+      manualBudget: 10.0,
+    );
+    final gemPrice = ModelPricingCatalog.resolve(geminiProfile);
+    expect(gemPrice.currency, '\$');
+    final cost = gemPrice.calculateCost(1000000, 1000000);
+    expect(cost, closeTo(2.80, 0.0001));
+
+    const stats = ProfileUsageStats(
+      profileId: 'gem',
+      totalPromptTokens: 1000000,
+      totalCompletionTokens: 1000000,
+      totalCost: 2.80,
+      currency: '\$',
+      requestCount: 12,
+    );
+    final budgetBalance = BalanceService.buildManualBudgetBalance(
+      profile: geminiProfile,
+      stats: stats,
+    );
+    expect(budgetBalance.isManualBudget, isTrue);
+    expect(budgetBalance.balance, closeTo(7.20, 0.0001));
+    expect(ModelPricingCatalog.estimateTokens('凡人修仙传 Hello World'), greaterThan(4));
   });
 }

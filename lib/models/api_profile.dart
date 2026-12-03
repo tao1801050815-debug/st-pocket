@@ -19,6 +19,10 @@ class ApiProfile {
   final String baseUrl;
   final String apiKey;
   final String model;
+  final double? inputPricePerMillion;
+  final double? outputPricePerMillion;
+  final String? currencySymbol;
+  final double? manualBudget;
 
   const ApiProfile({
     required this.id,
@@ -26,6 +30,10 @@ class ApiProfile {
     required this.baseUrl,
     this.apiKey = '',
     required this.model,
+    this.inputPricePerMillion,
+    this.outputPricePerMillion,
+    this.currencySymbol,
+    this.manualBudget,
   });
 
   ApiProfile copyWith({
@@ -34,6 +42,14 @@ class ApiProfile {
     String? baseUrl,
     String? apiKey,
     String? model,
+    double? inputPricePerMillion,
+    bool clearInputPrice = false,
+    double? outputPricePerMillion,
+    bool clearOutputPrice = false,
+    String? currencySymbol,
+    bool clearCurrencySymbol = false,
+    double? manualBudget,
+    bool clearManualBudget = false,
   }) {
     return ApiProfile(
       id: id ?? this.id,
@@ -41,6 +57,17 @@ class ApiProfile {
       baseUrl: baseUrl ?? this.baseUrl,
       apiKey: apiKey ?? this.apiKey,
       model: model ?? this.model,
+      inputPricePerMillion: clearInputPrice
+          ? null
+          : (inputPricePerMillion ?? this.inputPricePerMillion),
+      outputPricePerMillion: clearOutputPrice
+          ? null
+          : (outputPricePerMillion ?? this.outputPricePerMillion),
+      currencySymbol: clearCurrencySymbol
+          ? null
+          : (currencySymbol ?? this.currencySymbol),
+      manualBudget:
+          clearManualBudget ? null : (manualBudget ?? this.manualBudget),
     );
   }
 
@@ -50,6 +77,13 @@ class ApiProfile {
         'baseUrl': baseUrl,
         'apiKey': apiKey,
         'model': model,
+        if (inputPricePerMillion != null)
+          'inputPricePerMillion': inputPricePerMillion,
+        if (outputPricePerMillion != null)
+          'outputPricePerMillion': outputPricePerMillion,
+        if (currencySymbol != null && currencySymbol!.isNotEmpty)
+          'currencySymbol': currencySymbol,
+        if (manualBudget != null) 'manualBudget': manualBudget,
       };
 
   factory ApiProfile.fromJson(Map<String, dynamic> json) {
@@ -60,6 +94,11 @@ class ApiProfile {
       baseUrl: (json['baseUrl'] ?? 'https://api.deepseek.com/v1').toString(),
       apiKey: (json['apiKey'] ?? '').toString(),
       model: (json['model'] ?? 'deepseek-chat').toString(),
+      inputPricePerMillion: (json['inputPricePerMillion'] as num?)?.toDouble(),
+      outputPricePerMillion:
+          (json['outputPricePerMillion'] as num?)?.toDouble(),
+      currencySymbol: json['currencySymbol'] as String?,
+      manualBudget: (json['manualBudget'] as num?)?.toDouble(),
     );
   }
 }
@@ -82,6 +121,7 @@ class AppSettings {
   final bool collapseThinkingByDefault;
   final bool enableStreaming;
   final bool enableLatexPanels;
+  final bool showUsageBar;
   final List<String> globalWorldNames;
   final String themeId;
   final String githubRepo;
@@ -101,6 +141,7 @@ class AppSettings {
     this.collapseThinkingByDefault = true,
     this.enableStreaming = true,
     this.enableLatexPanels = true,
+    this.showUsageBar = true,
     this.globalWorldNames = const [],
     this.themeId = 'crimson_gold',
     this.githubRepo = 'tao1801050815-debug/st-pocket',
@@ -186,6 +227,7 @@ class AppSettings {
     bool? collapseThinkingByDefault,
     bool? enableStreaming,
     bool? enableLatexPanels,
+    bool? showUsageBar,
     List<String>? globalWorldNames,
     String? themeId,
     String? githubRepo,
@@ -225,6 +267,7 @@ class AppSettings {
           collapseThinkingByDefault ?? this.collapseThinkingByDefault,
       enableStreaming: enableStreaming ?? this.enableStreaming,
       enableLatexPanels: enableLatexPanels ?? this.enableLatexPanels,
+      showUsageBar: showUsageBar ?? this.showUsageBar,
       globalWorldNames: globalWorldNames ?? this.globalWorldNames,
       themeId: themeId ?? this.themeId,
       githubRepo: githubRepo ?? this.githubRepo,
@@ -247,6 +290,7 @@ class AppSettings {
         'collapseThinkingByDefault': collapseThinkingByDefault,
         'enableStreaming': enableStreaming,
         'enableLatexPanels': enableLatexPanels,
+        'showUsageBar': showUsageBar,
         'globalWorldNames': globalWorldNames,
         'themeId': themeId,
         'githubRepo': githubRepo,
@@ -307,6 +351,7 @@ class AppSettings {
           json['collapseThinkingByDefault'] as bool? ?? true,
       enableStreaming: json['enableStreaming'] as bool? ?? true,
       enableLatexPanels: json['enableLatexPanels'] as bool? ?? true,
+      showUsageBar: json['showUsageBar'] as bool? ?? true,
       globalWorldNames:
           globals is List ? globals.whereType<String>().toList() : const [],
       themeId: json['themeId'] as String? ?? 'crimson_gold',

@@ -17,11 +17,20 @@ class LlmApiException implements Exception {
 class StreamChunk {
   final String contentDelta;
   final String reasoningDelta;
+  final int? promptTokens;
+  final int? completionTokens;
+  final int? totalTokens;
 
   const StreamChunk({
     this.contentDelta = '',
     this.reasoningDelta = '',
+    this.promptTokens,
+    this.completionTokens,
+    this.totalTokens,
   });
+
+  bool get hasUsage =>
+      promptTokens != null || completionTokens != null || totalTokens != null;
 }
 
 /// 手机端直连 OpenAI 兼容大模型 API（无需电脑中转）
@@ -91,42 +100,44 @@ class DirectLlmClient {
           ? base
           : '$base/chat/completions';
 
-      final body = <String, dynamic>{
-        'model': settings.model.trim(),
-        'messages': messages,
-        'max_tokens': settings.maxTokens,
-        'temperature': settings.temperature,
-        'top_p': settings.topP,
-        'stream': settings.enableStreaming,
-      };
+      Future<http.StreamedResponse> sendWithOptions(bool includeUsage) {
+        final body = <String, dynamic>{
+          'model': settings.model.trim(),
+          'messages': messages,
+          'max_tokens': settings.maxTokens,
+          'temperature': settings.temperature,
+          'top_p': settings.topP,
+          'stream': settings.enableStreaming,
+        };
+        if (settings.enableStreaming && includeUsage) {
+          body['stream_options'] = const {'include_usage': true};
+        }
+        final request = http.Request('POST', Uri.parse(endpoint));
+        request.headers.addAll(_buildHeaders(settings));
+        request.body = jsonEncode(body);
+        return client.send(request).timeout(const Duration(seconds: 60));
+      }
 
-      final request = http.Request('POST', Uri.parse(endpoint));
-      request.headers.addAll(_buildHeaders(settings));
-      request.body = jsonEncode(body);
+      var response = await sendWithOptions(true);
 
-      final response =
-          await client.send(request).timeout(const Duration(seconds: 60));
+      if (response.statusCode == 400 && settings.enableStreaming) {
+        final errPreview = await response.stream.bytesToString();
+        if (errPreview.toLowerCase().contains('stream_options')) {
+          response = await sendWithOptions(false);
+        } else {
+          throw LlmApiException(
+            _extractErrorMessage(errPreview, response.statusCode),
+            statusCode: response.statusCode,
+          );
+        }
+      }
 
       if (response.statusCode != 200) {
         final errText = await response.stream.bytesToString();
-        String msg = '请求失败（HTTP ${response.statusCode}）';
-        try {
-          final parsed = jsonDecode(errText);
-          if (parsed is Map) {
-            final err = parsed['error'];
-            if (err is Map && err['message'] != null) {
-              msg = err['message'].toString();
-            } else if (err != null) {
-              msg = err.toString();
-            }
-          }
-        } catch (_) {
-          if (errText.trim().isNotEmpty) {
-            final t = errText.trim();
-            msg = t.length > 220 ? t.substring(0, 220) : t;
-          }
-        }
-        throw LlmApiException(msg, statusCode: response.statusCode);
+        throw LlmApiException(
+          _extractErrorMessage(errText, response.statusCode),
+          statusCode: response.statusCode,
+        );
       }
 
       final contentType = (response.headers['content-type'] ?? '').toLowerCase();
@@ -152,7 +163,8 @@ class DirectLlmClient {
         final chunk = _extractChunk(payload);
         if (chunk != null &&
             (chunk.contentDelta.isNotEmpty ||
-                chunk.reasoningDelta.isNotEmpty)) {
+                chunk.reasoningDelta.isNotEmpty ||
+                chunk.hasUsage)) {
           yield chunk;
         }
       }
@@ -164,27 +176,77 @@ class DirectLlmClient {
     }
   }
 
+  String _extractErrorMessage(String errText, int statusCode) {
+    String msg = '请求失败（HTTP $statusCode）';
+    try {
+      final parsed = jsonDecode(errText);
+      if (parsed is Map) {
+        final err = parsed['error'];
+        if (err is Map && err['message'] != null) {
+          msg = err['message'].toString();
+        } else if (err != null) {
+          msg = err.toString();
+        }
+      }
+    } catch (_) {
+      if (errText.trim().isNotEmpty) {
+        final t = errText.trim();
+        msg = t.length > 220 ? t.substring(0, 220) : t;
+      }
+    }
+    return msg;
+  }
+
   StreamChunk? _extractChunk(String rawJson) {
     try {
       final decoded = jsonDecode(rawJson);
       if (decoded is! Map<String, dynamic>) return null;
+
+      String content = '';
+      String reasoning = '';
       final choices = decoded['choices'];
       if (choices is List && choices.isNotEmpty && choices.first is Map) {
         final first = choices.first as Map;
         final delta = first['delta'] ?? first['message'];
         if (delta is Map) {
-          final content = (delta['content'] ?? '').toString();
-          final reasoning = (delta['reasoning_content'] ??
+          content = (delta['content'] ?? '').toString();
+          reasoning = (delta['reasoning_content'] ??
                   delta['reasoning'] ??
                   delta['thinking'] ??
                   '')
               .toString();
-          return StreamChunk(
-            contentDelta: content,
-            reasoningDelta: reasoning,
-          );
         }
       }
+
+      int? promptTokens;
+      int? completionTokens;
+      int? totalTokens;
+      final usage = decoded['usage'];
+      if (usage is Map) {
+        promptTokens =
+            (usage['prompt_tokens'] as num?)?.toInt() ??
+            (usage['input_tokens'] as num?)?.toInt();
+        completionTokens =
+            (usage['completion_tokens'] as num?)?.toInt() ??
+            (usage['output_tokens'] as num?)?.toInt();
+        totalTokens = (usage['total_tokens'] as num?)?.toInt();
+      }
+
+      if (content.isEmpty &&
+          reasoning.isEmpty &&
+          promptTokens == null &&
+          completionTokens == null &&
+          totalTokens == null) {
+        return null;
+      }
+
+      return StreamChunk(
+        contentDelta: content,
+        reasoningDelta: reasoning,
+        promptTokens: promptTokens,
+        completionTokens: completionTokens,
+        totalTokens: totalTokens,
+      );
     } catch (_) {}
     return null;
   }

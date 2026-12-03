@@ -2,11 +2,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import '../models/character.dart';
 import '../models/chat_message.dart';
+import '../models/usage_stats.dart';
 import '../services/direct_llm_client.dart';
 import '../services/prompt_builder.dart';
 import '../state/app_state.dart';
 import '../widgets/liquid_glass.dart';
 import '../widgets/message_bubble.dart';
+import '../widgets/usage_dialogs.dart';
 
 class ChatScreen extends StatefulWidget {
   final AppState appState;
@@ -35,12 +37,50 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _loadingChat = true;
   bool _generating = false;
   StreamSubscription<StreamChunk>? _genSub;
+  TokenUsage? _lastTurnUsage;
 
   @override
   void initState() {
     super.initState();
     _character = widget.character;
     _initChat();
+    _silentRefreshBalanceIfNeeded();
+  }
+
+  Future<void> _silentRefreshBalanceIfNeeded() async {
+    final s = widget.appState.settings;
+    if (!s.showUsageBar || s.apiKey.trim().isEmpty) return;
+    if (widget.appState.currentProfileBalance != null) return;
+    try {
+      await widget.appState.refreshCurrentBalance();
+    } catch (_) {}
+  }
+
+  ({int prompt, int completion, double cost, String currency})
+      _computeSessionUsage() {
+    var prompt = 0;
+    var completion = 0;
+    var cost = 0.0;
+    String? currency;
+    for (final m in _messages) {
+      final raw = m.extra['st_pocket_usage'];
+      if (raw is Map<String, dynamic>) {
+        final u = TokenUsage.fromJson(raw);
+        prompt += u.promptTokens;
+        completion += u.completionTokens;
+        cost += u.cost;
+        currency = u.currency;
+      }
+    }
+    currency ??= ModelPricingCatalog.resolve(
+      widget.appState.settings.activeProfile,
+    ).currency;
+    return (
+      prompt: prompt,
+      completion: completion,
+      cost: cost,
+      currency: currency,
+    );
   }
 
   @override
@@ -81,6 +121,14 @@ class _ChatScreenState extends State<ChatScreen> {
     _messages = List<ChatMessage>.from(loaded);
     if (_messages.isEmpty && _character.firstMes.trim().isNotEmpty) {
       _messages.add(_buildGreetingMessage(userName));
+    }
+    _lastTurnUsage = null;
+    for (var i = _messages.length - 1; i >= 0; i--) {
+      final raw = _messages[i].extra['st_pocket_usage'];
+      if (raw is Map<String, dynamic>) {
+        _lastTurnUsage = TokenUsage.fromJson(raw);
+        break;
+      }
     }
     if (mounted) {
       setState(() {});
@@ -235,6 +283,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
     final contentBuf = StringBuffer();
     final reasoningBuf = StringBuffer();
+    int? serverPromptTokens;
+    int? serverCompletionTokens;
+    int? serverTotalTokens;
 
     final stream = widget.appState.llm.streamGenerate(
       messages: built.messages,
@@ -248,6 +299,19 @@ class _ChatScreenState extends State<ChatScreen> {
         }
         if (chunk.reasoningDelta.isNotEmpty) {
           reasoningBuf.write(chunk.reasoningDelta);
+        }
+        if (chunk.promptTokens != null) {
+          serverPromptTokens = chunk.promptTokens;
+        }
+        if (chunk.completionTokens != null) {
+          serverCompletionTokens = chunk.completionTokens;
+        }
+        if (chunk.totalTokens != null) {
+          serverTotalTokens = chunk.totalTokens;
+        }
+
+        if (chunk.contentDelta.isEmpty && chunk.reasoningDelta.isEmpty) {
+          return;
         }
 
         final cur = _messages[targetIndex];
@@ -277,6 +341,35 @@ class _ChatScreenState extends State<ChatScreen> {
         await _persistChat();
       },
       onDone: () async {
+        final hasServerUsage =
+            serverPromptTokens != null || serverCompletionTokens != null;
+        final promptTok = serverPromptTokens ??
+            ModelPricingCatalog.estimateMessagesTokens(built.messages);
+        final completionTok = serverCompletionTokens ??
+            ModelPricingCatalog.estimateTokens(
+              '${reasoningBuf.toString()}${contentBuf.toString()}',
+            );
+        final totalTok = serverTotalTokens ?? (promptTok + completionTok);
+        final price = ModelPricingCatalog.resolve(settings.activeProfile);
+        final cost = price.calculateCost(promptTok, completionTok);
+        final usage = TokenUsage(
+          promptTokens: promptTok,
+          completionTokens: completionTok,
+          totalTokens: totalTok,
+          cost: cost,
+          currency: price.currency,
+          isEstimated: !hasServerUsage,
+        );
+
+        if (targetIndex >= 0 && targetIndex < _messages.length) {
+          final cur = _messages[targetIndex];
+          final nextExtra = Map<String, dynamic>.from(cur.extra)
+            ..['st_pocket_usage'] = usage.toJson();
+          _messages[targetIndex] = cur.copyWith(extra: nextExtra);
+        }
+        _lastTurnUsage = usage;
+        await widget.appState.recordUsage(usage);
+
         if (mounted) {
           setState(() => _generating = false);
         }
@@ -540,108 +633,236 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: _loadingChat
-                ? Center(
-                    child: CircularProgressIndicator(color: magic.accentGold),
-                  )
-                : ListView.builder(
-                    controller: _scrollCtrl,
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    itemCount: _messages.length,
-                    itemBuilder: (context, index) {
-                      final msg = _messages[index];
-                      final isLastAssistant =
-                          index == _messages.length - 1 && !msg.isUser;
-                      return MessageBubble(
-                        key: ValueKey('${index}_${msg.swipeId}'),
-                        message: msg,
-                        magicTheme: magic,
-                        characterAvatarPath: _character.avatarLocalPath,
-                        isLastAssistantMessage: isLastAssistant,
-                        isStreaming: _generating && isLastAssistant,
-                        collapseThinkingByDefault:
-                            settings.collapseThinkingByDefault,
-                        enableLatexPanels: settings.enableLatexPanels,
-                        regexRules: settings.regexRules,
-                        onSwipeLeft: () => _switchSwipe(index, -1),
-                        onSwipeRight: () => _switchSwipe(index, 1),
-                        onRegenerate: () =>
-                            _generateAssistantReply(asNewSwipe: true),
-                        onEdit: () => _editMessage(index),
-                        onDelete: () => _deleteMessage(index),
-                      );
-                    },
-                  ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-              child: LiquidGlass(
-                theme: magic,
-                borderRadius: BorderRadius.circular(26),
-                blur: 20,
-                opacity: magic.isLight ? 0.36 : 0.14,
-                padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _inputCtrl,
-                        minLines: 1,
-                        maxLines: 5,
-                        textInputAction: TextInputAction.newline,
-                        style: TextStyle(color: magic.textPrimary),
-                        decoration: InputDecoration(
-                          hintText: '写下你的行动或对话...',
-                          hintStyle: TextStyle(
-                            color: magic.textSecondary.withValues(alpha: 0.75),
+      body: ListenableBuilder(
+        listenable: widget.appState,
+        builder: (context, _) {
+          final curSettings = widget.appState.settings;
+          final curMagic = widget.appState.magicTheme;
+          final session = _computeSessionUsage();
+          final sessionTotalTokens = session.prompt + session.completion;
+          final balance = widget.appState.currentProfileBalance;
+          final refreshingBalance = widget.appState.refreshingBalance;
+
+          return Column(
+            children: [
+              if (curSettings.showUsageBar)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+                  child: GestureDetector(
+                    onTap: () => showUsageDetailSheet(
+                      context,
+                      appState: widget.appState,
+                      lastTurnUsage: _lastTurnUsage,
+                      sessionPromptTokens: session.prompt,
+                      sessionCompletionTokens: session.completion,
+                      sessionCost: session.cost,
+                      sessionCurrency: session.currency,
+                    ),
+                    child: LiquidGlass(
+                      theme: curMagic,
+                      borderRadius: BorderRadius.circular(14),
+                      blur: 16,
+                      opacity: curMagic.isLight ? 0.34 : 0.14,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.toll_rounded,
+                            size: 14,
+                            color: curMagic.accentGold,
                           ),
-                          isDense: true,
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 10,
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _lastTurnUsage != null
+                                  ? '${_lastTurnUsage!.isEstimated ? "≈" : ""}${ModelPricingCatalog.formatTokens(_lastTurnUsage!.totalTokens)} · 会话 ${ModelPricingCatalog.formatTokens(sessionTotalTokens)} tok'
+                                  : '会话 ${ModelPricingCatalog.formatTokens(sessionTotalTokens)} tok',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: curMagic.textPrimary,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 6),
+                          Text(
+                            ModelPricingCatalog.formatMoney(
+                              session.cost,
+                              session.currency,
+                            ),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: curMagic.accentGold,
+                            ),
+                          ),
+                          Container(
+                            width: 1,
+                            height: 11,
+                            margin: const EdgeInsets.symmetric(horizontal: 7),
+                            color: curMagic.glassBorder.withValues(alpha: 0.35),
+                          ),
+                          Text(
+                            balance?.shortDisplay ?? '查余额',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: balance?.balance != null
+                                  ? curMagic.textPrimary
+                                  : curMagic.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: refreshingBalance
+                                ? null
+                                : () async {
+                                    try {
+                                      await widget.appState
+                                          .refreshCurrentBalance();
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text('查询余额失败：$e'),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  },
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: refreshingBalance
+                                  ? SizedBox(
+                                      width: 12,
+                                      height: 12,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 1.6,
+                                        color: curMagic.accentGold,
+                                      ),
+                                    )
+                                  : Icon(
+                                      Icons.refresh_rounded,
+                                      size: 14,
+                                      color: curMagic.accentGold,
+                                    ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    if (_generating)
-                      IconButton.filledTonal(
-                        style: IconButton.styleFrom(
-                          backgroundColor:
-                              magic.accentGold.withValues(alpha: 0.25),
-                          foregroundColor: magic.accentGold,
+                  ),
+                ),
+              Expanded(
+                child: _loadingChat
+                    ? Center(
+                        child: CircularProgressIndicator(
+                          color: curMagic.accentGold,
                         ),
-                        onPressed: _stopGeneration,
-                        icon: const Icon(Icons.stop_rounded),
                       )
-                    else
-                      IconButton.filled(
-                        style: IconButton.styleFrom(
-                          backgroundColor: magic.accentGold,
-                          foregroundColor: magic.isLight
-                              ? Colors.white
-                              : const Color(0xFF1A070B),
-                        ),
-                        onPressed: _sendMessage,
-                        icon: const Icon(Icons.arrow_upward_rounded),
+                    : ListView.builder(
+                        controller: _scrollCtrl,
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        itemCount: _messages.length,
+                        itemBuilder: (context, index) {
+                          final msg = _messages[index];
+                          final isLastAssistant =
+                              index == _messages.length - 1 && !msg.isUser;
+                          return MessageBubble(
+                            key: ValueKey('${index}_${msg.swipeId}'),
+                            message: msg,
+                            magicTheme: curMagic,
+                            characterAvatarPath: _character.avatarLocalPath,
+                            isLastAssistantMessage: isLastAssistant,
+                            isStreaming: _generating && isLastAssistant,
+                            collapseThinkingByDefault:
+                                curSettings.collapseThinkingByDefault,
+                            enableLatexPanels: curSettings.enableLatexPanels,
+                            regexRules: curSettings.regexRules,
+                            onSwipeLeft: () => _switchSwipe(index, -1),
+                            onSwipeRight: () => _switchSwipe(index, 1),
+                            onRegenerate: () =>
+                                _generateAssistantReply(asNewSwipe: true),
+                            onEdit: () => _editMessage(index),
+                            onDelete: () => _deleteMessage(index),
+                          );
+                        },
                       ),
-                  ],
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                  child: LiquidGlass(
+                    theme: curMagic,
+                    borderRadius: BorderRadius.circular(26),
+                    blur: 20,
+                    opacity: curMagic.isLight ? 0.36 : 0.14,
+                    padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _inputCtrl,
+                            minLines: 1,
+                            maxLines: 5,
+                            textInputAction: TextInputAction.newline,
+                            style: TextStyle(color: curMagic.textPrimary),
+                            decoration: InputDecoration(
+                              hintText: '写下你的行动或对话...',
+                              hintStyle: TextStyle(
+                                color: curMagic.textSecondary
+                                    .withValues(alpha: 0.75),
+                              ),
+                              isDense: true,
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 10,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        if (_generating)
+                          IconButton.filledTonal(
+                            style: IconButton.styleFrom(
+                              backgroundColor:
+                                  curMagic.accentGold.withValues(alpha: 0.25),
+                              foregroundColor: curMagic.accentGold,
+                            ),
+                            onPressed: _stopGeneration,
+                            icon: const Icon(Icons.stop_rounded),
+                          )
+                        else
+                          IconButton.filled(
+                            style: IconButton.styleFrom(
+                              backgroundColor: curMagic.accentGold,
+                              foregroundColor: curMagic.isLight
+                                  ? Colors.white
+                                  : const Color(0xFF1A070B),
+                            ),
+                            onPressed: _sendMessage,
+                            icon: const Icon(Icons.arrow_upward_rounded),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

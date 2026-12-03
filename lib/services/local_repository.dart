@@ -7,11 +7,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/api_profile.dart';
 import '../models/character.dart';
 import '../models/chat_message.dart';
+import '../models/usage_stats.dart';
 import '../models/world_info.dart';
 import 'png_card_parser.dart';
 
 class LocalRepository {
   static const _settingsKey = 'st_pocket_standalone_settings_v1';
+  static const _usageKey = 'st_pocket_usage_stats_v1';
 
   Directory? _rootDir;
 
@@ -59,6 +61,34 @@ class LocalRepository {
   Future<void> saveSettings(AppSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
+  }
+
+  Future<Map<String, ProfileUsageStats>> loadUsageStats() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_usageKey);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      final result = <String, ProfileUsageStats>{};
+      for (final entry in decoded.entries) {
+        if (entry.value is Map<String, dynamic>) {
+          result[entry.key.toString()] =
+              ProfileUsageStats.fromJson(entry.value as Map<String, dynamic>);
+        }
+      }
+      return result;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveUsageStats(Map<String, ProfileUsageStats> stats) async {
+    final prefs = await SharedPreferences.getInstance();
+    final map = <String, dynamic>{
+      for (final e in stats.entries) e.key: e.value.toJson(),
+    };
+    await prefs.setString(_usageKey, jsonEncode(map));
   }
 
   Future<List<StCharacter>> loadCharacters() async {

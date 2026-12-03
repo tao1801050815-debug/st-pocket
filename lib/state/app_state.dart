@@ -4,7 +4,9 @@ import '../models/api_profile.dart';
 import '../models/character.dart';
 import '../models/prompt_preset.dart';
 import '../models/regex_rule.dart';
+import '../models/usage_stats.dart';
 import '../models/world_info.dart';
+import '../services/balance_service.dart';
 import '../services/direct_llm_client.dart';
 import '../services/local_repository.dart';
 import '../theme/magic_theme.dart';
@@ -17,6 +19,9 @@ class AppState extends ChangeNotifier {
   List<StCharacter> _characters = const [];
   List<WorldInfoBook> _worldBooks = const [];
   List<String> _availableModels = const [];
+  Map<String, ProfileUsageStats> _usageByProfile = {};
+  final Map<String, ApiBalanceInfo> _balanceByProfile = {};
+  bool _refreshingBalance = false;
   bool _initialized = false;
 
   AppSettings get settings => _settings;
@@ -24,20 +29,110 @@ class AppState extends ChangeNotifier {
   List<StCharacter> get characters => _characters;
   List<WorldInfoBook> get worldBooks => _worldBooks;
   List<String> get availableModels => _availableModels;
+  bool get refreshingBalance => _refreshingBalance;
   bool get initialized => _initialized;
+
+  ProfileUsageStats get currentProfileUsage {
+    final profile = _settings.activeProfile;
+    return _usageByProfile[profile.id] ??
+        ProfileUsageStats(
+          profileId: profile.id,
+          currency: ModelPricingCatalog.resolve(profile).currency,
+        );
+  }
+
+  ApiBalanceInfo? get currentProfileBalance {
+    final profile = _settings.activeProfile;
+    final cached = _balanceByProfile[profile.id];
+    if (cached != null) return cached;
+    if (profile.manualBudget != null) {
+      return BalanceService.buildManualBudgetBalance(
+        profile: profile,
+        stats: currentProfileUsage,
+      );
+    }
+    return null;
+  }
 
   Future<void> init() async {
     _settings = await repo.loadSettings();
     _characters = await repo.loadCharacters();
     _worldBooks = await repo.loadWorldBooks();
+    _usageByProfile = await repo.loadUsageStats();
     _initialized = true;
     notifyListeners();
   }
 
   Future<void> updateSettings(AppSettings next) async {
+    final prevProfile = _settings.activeProfile;
     _settings = next;
+    final curProfile = _settings.activeProfile;
+    if (prevProfile.id == curProfile.id &&
+        prevProfile.manualBudget != curProfile.manualBudget &&
+        curProfile.manualBudget != null) {
+      _balanceByProfile[curProfile.id] = BalanceService.buildManualBudgetBalance(
+        profile: curProfile,
+        stats: currentProfileUsage,
+      );
+    } else if (prevProfile.id == curProfile.id &&
+        prevProfile.manualBudget != null &&
+        curProfile.manualBudget == null) {
+      _balanceByProfile.remove(curProfile.id);
+    }
     await repo.saveSettings(next);
     notifyListeners();
+  }
+
+  Future<void> recordUsage(TokenUsage usage) async {
+    final profile = _settings.activeProfile;
+    final current = currentProfileUsage;
+    final updated = current.add(usage);
+    _usageByProfile = Map<String, ProfileUsageStats>.from(_usageByProfile)
+      ..[profile.id] = updated;
+    if (profile.manualBudget != null) {
+      _balanceByProfile[profile.id] = BalanceService.buildManualBudgetBalance(
+        profile: profile,
+        stats: updated,
+      );
+    }
+    await repo.saveUsageStats(_usageByProfile);
+    notifyListeners();
+  }
+
+  Future<void> resetCurrentProfileUsage() async {
+    final profile = _settings.activeProfile;
+    final cleared = ProfileUsageStats(
+      profileId: profile.id,
+      currency: ModelPricingCatalog.resolve(profile).currency,
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    _usageByProfile = Map<String, ProfileUsageStats>.from(_usageByProfile)
+      ..[profile.id] = cleared;
+    if (profile.manualBudget != null) {
+      _balanceByProfile[profile.id] = BalanceService.buildManualBudgetBalance(
+        profile: profile,
+        stats: cleared,
+      );
+    }
+    await repo.saveUsageStats(_usageByProfile);
+    notifyListeners();
+  }
+
+  Future<ApiBalanceInfo> refreshCurrentBalance() async {
+    final profile = _settings.activeProfile;
+    _refreshingBalance = true;
+    notifyListeners();
+    try {
+      final info = await BalanceService.fetchBalance(
+        profile: profile,
+        stats: currentProfileUsage,
+      );
+      _balanceByProfile[profile.id] = info;
+      return info;
+    } finally {
+      _refreshingBalance = false;
+      notifyListeners();
+    }
   }
 
   Future<void> toggleGlobalWorld(String worldName) async {

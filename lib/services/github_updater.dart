@@ -42,7 +42,7 @@ class GithubReleaseInfo {
 }
 
 class GithubUpdater {
-  static const String currentVersion = '1.1.4';
+  static const String currentVersion = '1.1.5';
 
   static String _normalizeVersion(String raw) {
     final s = raw.trim().toLowerCase();

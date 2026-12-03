@@ -122,6 +122,10 @@ class PromptBuilder {
     int scanDepth = 4,
     PromptPreset? preset,
     List<RegexRule> regexRules = const [],
+    String personaDescription = '',
+    String authorNote = '',
+    int authorNoteDepth = 4,
+    bool continueFromLastAssistant = false,
   }) {
     final charName = character.name;
     final mergedEntries = <WorldInfoEntry>[
@@ -234,6 +238,16 @@ class PromptBuilder {
       sysBuf.writeln();
     }
 
+    if (personaDescription.trim().isNotEmpty) {
+      sysBuf.writeln('[$userName Persona]');
+      sysBuf.writeln(replaceMacros(
+        personaDescription,
+        charName: charName,
+        userName: userName,
+      ).trim());
+      sysBuf.writeln();
+    }
+
     final messages = <Map<String, String>>[
       {'role': 'system', 'content': sysBuf.toString().trim()},
     ];
@@ -268,7 +282,24 @@ class PromptBuilder {
       });
     }
 
-    messages.addAll(selectedHistory.reversed);
+    final orderedHistory = selectedHistory.reversed.toList();
+
+    // 按 SillyTavern 规范在距离末尾指定深度处插入作者注释（Author's Note）
+    if (authorNote.trim().isNotEmpty) {
+      final resolvedNote = replaceMacros(
+        authorNote,
+        charName: charName,
+        userName: userName,
+      ).trim();
+      final depth = authorNoteDepth.clamp(0, orderedHistory.length);
+      final insertIdx = orderedHistory.length - depth;
+      orderedHistory.insert(insertIdx, {
+        'role': 'system',
+        'content': '[Author\'s Note]\n$resolvedNote',
+      });
+    }
+
+    messages.addAll(orderedHistory);
 
     if (character.postHistoryInstructions.trim().isNotEmpty) {
       messages.add({
@@ -278,6 +309,14 @@ class PromptBuilder {
           charName: charName,
           userName: userName,
         ).trim(),
+      });
+    }
+
+    if (continueFromLastAssistant) {
+      messages.add({
+        'role': 'user',
+        'content':
+            '请紧接着你上一条回复的末尾自然续写，不要重复已经写过的内容，直接输出后续正文。',
       });
     }
 

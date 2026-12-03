@@ -2,41 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/api_profile.dart';
+import 'llm_engine.dart';
 
-class LlmApiException implements Exception {
-  final String message;
-  final int? statusCode;
-
-  LlmApiException(this.message, {this.statusCode});
-
-  @override
-  String toString() =>
-      statusCode != null ? '[$statusCode] $message' : message;
-}
-
-class StreamChunk {
-  final String contentDelta;
-  final String reasoningDelta;
-  final int? promptTokens;
-  final int? completionTokens;
-  final int? totalTokens;
-
-  const StreamChunk({
-    this.contentDelta = '',
-    this.reasoningDelta = '',
-    this.promptTokens,
-    this.completionTokens,
-    this.totalTokens,
-  });
-
-  bool get hasUsage =>
-      promptTokens != null || completionTokens != null || totalTokens != null;
-}
+export 'llm_engine.dart';
 
 /// 手机端直连 OpenAI 兼容大模型 API（无需电脑中转）
-class DirectLlmClient {
+class DirectLlmClient implements LlmEngine {
   http.Client? _activeStreamClient;
 
+  @override
   void cancelActiveGeneration() {
     _activeStreamClient?.close();
     _activeStreamClient = null;
@@ -79,6 +53,7 @@ class DirectLlmClient {
     return const [];
   }
 
+  @override
   Stream<StreamChunk> streamGenerate({
     required List<Map<String, String>> messages,
     required AppSettings settings,
@@ -219,6 +194,7 @@ class DirectLlmClient {
       }
 
       int? promptTokens;
+      int? cachedPromptTokens;
       int? completionTokens;
       int? totalTokens;
       final usage = decoded['usage'];
@@ -226,6 +202,11 @@ class DirectLlmClient {
         promptTokens =
             (usage['prompt_tokens'] as num?)?.toInt() ??
             (usage['input_tokens'] as num?)?.toInt();
+        final details = usage['prompt_tokens_details'];
+        cachedPromptTokens =
+            (usage['prompt_cache_hit_tokens'] as num?)?.toInt() ??
+            (details is Map ? (details['cached_tokens'] as num?)?.toInt() : null) ??
+            (usage['cache_read_input_tokens'] as num?)?.toInt();
         completionTokens =
             (usage['completion_tokens'] as num?)?.toInt() ??
             (usage['output_tokens'] as num?)?.toInt();
@@ -235,6 +216,7 @@ class DirectLlmClient {
       if (content.isEmpty &&
           reasoning.isEmpty &&
           promptTokens == null &&
+          cachedPromptTokens == null &&
           completionTokens == null &&
           totalTokens == null) {
         return null;
@@ -244,6 +226,7 @@ class DirectLlmClient {
         contentDelta: content,
         reasoningDelta: reasoning,
         promptTokens: promptTokens,
+        cachedPromptTokens: cachedPromptTokens,
         completionTokens: completionTokens,
         totalTokens: totalTokens,
       );

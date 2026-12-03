@@ -20,8 +20,11 @@ class MessageBubble extends StatefulWidget {
   final VoidCallback? onSwipeLeft;
   final VoidCallback? onSwipeRight;
   final VoidCallback? onRegenerate;
+  final VoidCallback? onContinue;
+  final VoidCallback? onBranch;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
+  final bool highlighted;
 
   const MessageBubble({
     super.key,
@@ -36,8 +39,11 @@ class MessageBubble extends StatefulWidget {
     this.onSwipeLeft,
     this.onSwipeRight,
     this.onRegenerate,
+    this.onContinue,
+    this.onBranch,
     this.onEdit,
     this.onDelete,
+    this.highlighted = false,
   });
 
   @override
@@ -77,7 +83,7 @@ class _MessageBubbleState extends State<MessageBubble> {
     );
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       child: Column(
         crossAxisAlignment:
             isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -119,6 +125,8 @@ class _MessageBubbleState extends State<MessageBubble> {
                         duration: Duration(seconds: 1),
                       ),
                     );
+                  } else if (value == 'branch') {
+                    widget.onBranch?.call();
                   } else if (value == 'edit') {
                     widget.onEdit?.call();
                   } else if (value == 'delete') {
@@ -127,6 +135,7 @@ class _MessageBubbleState extends State<MessageBubble> {
                 },
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'copy', child: Text('复制正文')),
+                  PopupMenuItem(value: 'branch', child: Text('从此处开分支')),
                   PopupMenuItem(value: 'edit', child: Text('编辑消息')),
                   PopupMenuItem(value: 'delete', child: Text('删除消息')),
                 ],
@@ -144,17 +153,22 @@ class _MessageBubbleState extends State<MessageBubble> {
               borderRadius: bubbleRadius,
               blur: 14,
               opacity: isUser
-                  ? (magic.isLight ? 0.34 : 0.26)
-                  : (magic.isLight ? 0.36 : 0.13),
-              tintOverride:
-                  isUser ? magic.userBubbleTint : magic.glassTint,
+                  ? (magic.isLight ? 0.34 : 0.30)
+                  : (magic.isLight ? 0.44 : 0.56),
+              tintOverride: isUser
+                  ? magic.userBubbleTint
+                  : (magic.isLight
+                      ? magic.glassTint
+                      : magic.assistantBubbleTint),
               borderOverride: BorderSide(
-                color: isUser
-                    ? magic.accentGold.withValues(alpha: 0.50)
-                    : magic.glassBorder.withValues(
-                        alpha: magic.isLight ? 0.42 : 0.28,
-                      ),
-                width: 1.0,
+                color: widget.highlighted
+                    ? magic.accentGold
+                    : (isUser
+                        ? magic.accentGold.withValues(alpha: 0.50)
+                        : magic.glassBorder.withValues(
+                            alpha: magic.isLight ? 0.42 : 0.24,
+                          )),
+                width: widget.highlighted ? 1.8 : 1.0,
               ),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: Column(
@@ -319,6 +333,17 @@ class _MessageBubbleState extends State<MessageBubble> {
             tooltip: '下一个分支',
           ),
         ],
+        if (widget.onContinue != null)
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              foregroundColor: magic.accentGold,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            onPressed: widget.onContinue,
+            icon: const Icon(Icons.fast_forward_rounded, size: 15),
+            label: const Text('继续', style: TextStyle(fontSize: 12)),
+          ),
         TextButton.icon(
           style: TextButton.styleFrom(
             visualDensity: VisualDensity.compact,

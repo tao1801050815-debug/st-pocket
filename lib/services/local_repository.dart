@@ -11,9 +11,66 @@ import '../models/usage_stats.dart';
 import '../models/world_info.dart';
 import 'png_card_parser.dart';
 
+class ChatSessionMetadata {
+  final String notePrompt;
+  final int noteDepth;
+  final bool noteEnabled;
+
+  const ChatSessionMetadata({
+    this.notePrompt = '',
+    this.noteDepth = 4,
+    this.noteEnabled = true,
+  });
+
+  bool get hasEffectiveNote => noteEnabled && notePrompt.trim().isNotEmpty;
+
+  ChatSessionMetadata copyWith({
+    String? notePrompt,
+    int? noteDepth,
+    bool? noteEnabled,
+  }) {
+    return ChatSessionMetadata(
+      notePrompt: notePrompt ?? this.notePrompt,
+      noteDepth: noteDepth ?? this.noteDepth,
+      noteEnabled: noteEnabled ?? this.noteEnabled,
+    );
+  }
+
+  Map<String, dynamic> toHeaderJson() => {
+        'chat_metadata': {
+          'note_prompt': notePrompt,
+          'note_depth': noteDepth,
+          'note_enabled': noteEnabled,
+        },
+      };
+
+  factory ChatSessionMetadata.fromHeaderJson(Map<String, dynamic> json) {
+    final meta = json['chat_metadata'];
+    if (meta is Map) {
+      return ChatSessionMetadata(
+        notePrompt: (meta['note_prompt'] ?? '').toString(),
+        noteDepth: (meta['note_depth'] as num?)?.toInt() ?? 4,
+        noteEnabled: meta['note_enabled'] as bool? ?? true,
+      );
+    }
+    return const ChatSessionMetadata();
+  }
+}
+
+class LoadedChatSession {
+  final List<ChatMessage> messages;
+  final ChatSessionMetadata metadata;
+
+  const LoadedChatSession({
+    required this.messages,
+    this.metadata = const ChatSessionMetadata(),
+  });
+}
+
 class LocalRepository {
   static const _settingsKey = 'st_pocket_standalone_settings_v1';
   static const _usageKey = 'st_pocket_usage_stats_v1';
+  static const _lastSessionsKey = 'st_pocket_last_sessions_v1';
 
   Directory? _rootDir;
 
@@ -308,15 +365,44 @@ class LocalRepository {
     }
   }
 
+  Future<String?> getLastSessionId(String charId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_lastSessionsKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final v = decoded[charId];
+        return v is String && v.isNotEmpty ? v : null;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> setLastSessionId(String charId, String sessionId) async {
+    final prefs = await SharedPreferences.getInstance();
+    Map<String, dynamic> map = {};
+    final raw = prefs.getString(_lastSessionsKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) map = Map<String, dynamic>.from(decoded);
+      } catch (_) {}
+    }
+    map[charId] = sessionId;
+    await prefs.setString(_lastSessionsKey, jsonEncode(map));
+  }
+
   Future<List<ChatFileSummary>> listCharacterChats(String charId) async {
-    final dir = await _subDir('chats${Platform.pathSeparator}${_sanitize(charId)}');
+    final dir =
+        await _subDir('chats${Platform.pathSeparator}${_sanitize(charId)}');
     final files = await dir
         .list()
         .where((e) => e is File && e.path.endsWith('.jsonl'))
         .cast<File>()
         .toList();
 
-    final list = <ChatFileSummary>[];
+    final entries = <({ChatFileSummary summary, int modifiedMs})>[];
     for (final f in files) {
       try {
         final lines = (await f.readAsLines())
@@ -324,66 +410,167 @@ class LocalRepository {
             .toList();
         final fileName = f.uri.pathSegments.last;
         final fileId = fileName.replaceAll('.jsonl', '');
+        final statTime = await f.lastModified();
         String preview = '';
-        String date = (await f.lastModified()).toIso8601String();
-        if (lines.isNotEmpty) {
-          final last = jsonDecode(lines.last);
-          if (last is Map<String, dynamic>) {
-            preview = (last['mes'] ?? '').toString();
-            if (last['send_date'] != null) {
-              date = last['send_date'].toString();
+        String date = statTime.toIso8601String();
+        var msgCount = 0;
+
+        for (final line in lines) {
+          try {
+            final obj = jsonDecode(line);
+            if (obj is Map<String, dynamic> && obj.containsKey('mes')) {
+              msgCount++;
+              preview = (obj['mes'] ?? '').toString();
+              if (obj['send_date'] != null &&
+                  obj['send_date'].toString().isNotEmpty) {
+                date = obj['send_date'].toString();
+              }
             }
-          }
+          } catch (_) {}
         }
-        list.add(ChatFileSummary(
-          fileName: fileName,
-          fileId: fileId,
-          lastMesPreview: preview,
-          lastMesDate: date,
-          chatItems: lines.length,
+
+        entries.add((
+          summary: ChatFileSummary(
+            fileName: fileName,
+            fileId: fileId,
+            lastMesPreview: preview,
+            lastMesDate: date,
+            chatItems: msgCount,
+          ),
+          modifiedMs: statTime.millisecondsSinceEpoch,
         ));
       } catch (_) {}
     }
-    list.sort((a, b) => b.lastMesDate.compareTo(a.lastMesDate));
-    return list;
+    entries.sort((a, b) => b.modifiedMs.compareTo(a.modifiedMs));
+    return entries.map((e) => e.summary).toList();
+  }
+
+  Future<LoadedChatSession> loadChatSession(
+    String charId,
+    String sessionId,
+  ) async {
+    final dir =
+        await _subDir('chats${Platform.pathSeparator}${_sanitize(charId)}');
+    final file = File(
+        '${dir.path}${Platform.pathSeparator}${_sanitize(sessionId)}.jsonl');
+    if (!await file.exists()) {
+      return const LoadedChatSession(messages: []);
+    }
+
+    final lines = await file.readAsLines();
+    final messages = <ChatMessage>[];
+    var metadata = const ChatSessionMetadata();
+
+    for (final line in lines) {
+      if (line.trim().isEmpty) continue;
+      try {
+        final map = jsonDecode(line);
+        if (map is Map<String, dynamic>) {
+          if (map.containsKey('chat_metadata') && !map.containsKey('mes')) {
+            metadata = ChatSessionMetadata.fromHeaderJson(map);
+          } else if (map.containsKey('mes')) {
+            messages.add(ChatMessage.fromJson(map));
+          }
+        }
+      } catch (_) {}
+    }
+    return LoadedChatSession(messages: messages, metadata: metadata);
   }
 
   Future<List<ChatMessage>> loadChatMessages(
     String charId,
     String sessionId,
   ) async {
-    final dir = await _subDir('chats${Platform.pathSeparator}${_sanitize(charId)}');
-    final file =
-        File('${dir.path}${Platform.pathSeparator}${_sanitize(sessionId)}.jsonl');
-    if (!await file.exists()) return [];
+    final loaded = await loadChatSession(charId, sessionId);
+    return loaded.messages;
+  }
 
-    final lines = await file.readAsLines();
-    final messages = <ChatMessage>[];
-    for (final line in lines) {
-      if (line.trim().isEmpty) continue;
-      try {
-        final map = jsonDecode(line);
-        if (map is Map<String, dynamic> && map.containsKey('mes')) {
-          messages.add(ChatMessage.fromJson(map));
-        }
-      } catch (_) {}
-    }
-    return messages;
+  Future<void> saveChatSession(
+    String charId,
+    String sessionId,
+    List<ChatMessage> messages, {
+    ChatSessionMetadata? metadata,
+  }) async {
+    final dir =
+        await _subDir('chats${Platform.pathSeparator}${_sanitize(charId)}');
+    final file = File(
+        '${dir.path}${Platform.pathSeparator}${_sanitize(sessionId)}.jsonl');
+    final lines = <String>[
+      if (metadata != null && metadata.notePrompt.trim().isNotEmpty)
+        jsonEncode(metadata.toHeaderJson()),
+      ...messages.map((m) => jsonEncode(m.toJson())),
+    ];
+    await file.writeAsString(lines.join('\n'));
   }
 
   Future<void> saveChatMessages(
     String charId,
     String sessionId,
     List<ChatMessage> messages,
-  ) async {
-    final dir = await _subDir('chats${Platform.pathSeparator}${_sanitize(charId)}');
-    final file =
-        File('${dir.path}${Platform.pathSeparator}${_sanitize(sessionId)}.jsonl');
-    final content = messages.map((m) => jsonEncode(m.toJson())).join('\n');
-    await file.writeAsString(content);
+  ) {
+    return saveChatSession(charId, sessionId, messages);
   }
 
-  /// 将全部本地设置、角色卡、头像、世界书与聊天记录打包为 ZIP 字节流。
+  Future<String> renameChatSession(
+    String charId,
+    String oldSessionId,
+    String newName,
+  ) async {
+    final dir =
+        await _subDir('chats${Platform.pathSeparator}${_sanitize(charId)}');
+    final safeNew = _sanitize(newName);
+    if (safeNew == _sanitize(oldSessionId)) return safeNew;
+    final oldFile = File(
+        '${dir.path}${Platform.pathSeparator}${_sanitize(oldSessionId)}.jsonl');
+    var targetId = safeNew;
+    var targetFile = File('${dir.path}${Platform.pathSeparator}$targetId.jsonl');
+    if (await targetFile.exists()) {
+      targetId = '${safeNew}_${DateTime.now().millisecondsSinceEpoch % 10000}';
+      targetFile = File('${dir.path}${Platform.pathSeparator}$targetId.jsonl');
+    }
+    if (await oldFile.exists()) {
+      await oldFile.rename(targetFile.path);
+    }
+    final lastId = await getLastSessionId(charId);
+    if (lastId == oldSessionId) {
+      await setLastSessionId(charId, targetId);
+    }
+    return targetId;
+  }
+
+  Future<void> deleteChatSession(String charId, String sessionId) async {
+    final dir =
+        await _subDir('chats${Platform.pathSeparator}${_sanitize(charId)}');
+    final file = File(
+        '${dir.path}${Platform.pathSeparator}${_sanitize(sessionId)}.jsonl');
+    if (await file.exists()) {
+      await file.delete();
+    }
+  }
+
+  Future<String> branchChatSession({
+    required String charId,
+    required List<ChatMessage> messagesUpToBranch,
+    ChatSessionMetadata? metadata,
+    String? baseName,
+  }) async {
+    final now = DateTime.now();
+    String p2(int n) => n.toString().padLeft(2, '0');
+    final stamp = '${p2(now.month)}${p2(now.day)}_${p2(now.hour)}${p2(now.minute)}${p2(now.second)}';
+    final prefix = (baseName != null && baseName.trim().isNotEmpty)
+        ? '${_sanitize(baseName)}_分支_$stamp'
+        : '分支_$stamp';
+    await saveChatSession(
+      charId,
+      prefix,
+      messagesUpToBranch,
+      metadata: metadata,
+    );
+    await setLastSessionId(charId, prefix);
+    return prefix;
+  }
+
+  /// 将全部本地设置、角色卡、头像、世界书与聊天记录打包为 ZIP 字节流（自动跳过大体积本地 GGUF 模型）。
   Future<Uint8List> exportBackupZip(AppSettings settings) async {
     final root = await _ensureRoot();
     final archive = Archive();
@@ -402,7 +589,7 @@ class LocalRepository {
           .substring(rootPathLen)
           .replaceAll('\\', '/')
           .replaceFirst(RegExp(r'^/+'), '');
-      if (rel.isEmpty) continue;
+      if (rel.isEmpty || rel.startsWith('models/')) continue;
       final bytes = await entity.readAsBytes();
       archive.addFile(ArchiveFile(rel, bytes.length, bytes));
     }

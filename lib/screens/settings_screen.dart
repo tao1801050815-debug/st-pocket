@@ -9,6 +9,7 @@ import '../state/app_state.dart';
 import '../theme/magic_theme.dart';
 import '../widgets/liquid_glass.dart';
 import '../widgets/usage_dialogs.dart';
+import 'local_models_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final AppState appState;
@@ -421,37 +422,308 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _editUserNameDialog() async {
-    final ctrl = TextEditingController(text: widget.appState.settings.userName);
-    final result = await showDialog<String>(
+  Future<void> _managePersonasDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final s = widget.appState.settings;
+          return AlertDialog(
+            title: const Text('用户人设管理（Persona）'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final p in s.personas)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          p.id == s.activePersona.id
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_off_rounded,
+                          size: 18,
+                        ),
+                        title: Text(p.name),
+                        subtitle: Text(
+                          p.description.trim().isEmpty
+                              ? '未填写人设描述（仅替换 {{user}} 称呼）'
+                              : p.description.trim(),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.edit_outlined, size: 17),
+                              onPressed: () async {
+                                await _editPersonaItemDialog(existing: p);
+                                setLocal(() {});
+                              },
+                            ),
+                            if (s.personas.length > 1)
+                              IconButton(
+                                icon:
+                                    const Icon(Icons.delete_outline, size: 17),
+                                onPressed: () async {
+                                  final next = s.personas
+                                      .where((x) => x.id != p.id)
+                                      .toList();
+                                  await widget.appState.updateSettings(
+                                    s.copyWith(
+                                      personas: next,
+                                      activePersonaId: next.first.id,
+                                    ),
+                                  );
+                                  setLocal(() {});
+                                },
+                              ),
+                          ],
+                        ),
+                        onTap: () async {
+                          await widget.appState.updateSettings(
+                            s.copyWith(activePersonaId: p.id),
+                          );
+                          setLocal(() {});
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton.icon(
+                onPressed: () async {
+                  await _editPersonaItemDialog();
+                  setLocal(() {});
+                },
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('新增人设'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('完成'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _editPersonaItemDialog({UserPersona? existing}) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final descCtrl = TextEditingController(text: existing?.description ?? '');
+    final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('修改我的称呼（{{user}}）'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: '昵称',
-            border: OutlineInputBorder(),
+        title: Text(existing == null ? '新增人设' : '编辑人设'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: '人设名称（将替换 {{user}}）',
+                  hintText: '例如：散修·历飞宇',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: descCtrl,
+                minLines: 3,
+                maxLines: 6,
+                decoration: const InputDecoration(
+                  labelText: '人设外貌/性格/背景描述（可选）',
+                  hintText: '会自动注入系统提示词，让角色了解你的身份与特点',
+                  isDense: true,
+                ),
+              ),
+            ],
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Navigator.pop(ctx, false),
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            onPressed: () => Navigator.pop(ctx, true),
             child: const Text('保存'),
           ),
         ],
       ),
     );
-    ctrl.dispose();
-    if (result != null && result.isNotEmpty) {
+    if (saved == true && nameCtrl.text.trim().isNotEmpty) {
+      final s = widget.appState.settings;
+      final list = List<UserPersona>.from(s.personas);
+      if (existing == null) {
+        final created = UserPersona(
+          id: 'persona_${DateTime.now().millisecondsSinceEpoch}',
+          name: nameCtrl.text.trim(),
+          description: descCtrl.text.trim(),
+        );
+        list.add(created);
+        await widget.appState.updateSettings(
+          s.copyWith(personas: list, activePersonaId: created.id),
+        );
+      } else {
+        final idx = list.indexWhere((x) => x.id == existing.id);
+        if (idx >= 0) {
+          list[idx] = existing.copyWith(
+            name: nameCtrl.text.trim(),
+            description: descCtrl.text.trim(),
+          );
+          await widget.appState.updateSettings(s.copyWith(personas: list));
+        }
+      }
+    }
+    nameCtrl.dispose();
+    descCtrl.dispose();
+  }
+
+  Future<void> _manageQuickRepliesDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final s = widget.appState.settings;
+          return AlertDialog(
+            title: const Text('快捷回复按钮管理'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (s.quickReplies.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text('暂无快捷回复按钮'),
+                      ),
+                    for (var i = 0; i < s.quickReplies.length; i++)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(s.quickReplies[i].label),
+                        subtitle: Text(
+                          '${s.quickReplies[i].autoSend ? "[直发]" : "[填入]"} ${s.quickReplies[i].content}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 17),
+                          onPressed: () async {
+                            final next =
+                                List<QuickReplyItem>.from(s.quickReplies)
+                                  ..removeAt(i);
+                            await widget.appState.updateSettings(
+                              s.copyWith(quickReplies: next),
+                            );
+                            setLocal(() {});
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton.icon(
+                onPressed: () async {
+                  await _addQuickReplyDialog();
+                  setLocal(() {});
+                },
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('新增按钮'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('完成'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _addQuickReplyDialog() async {
+    final labelCtrl = TextEditingController();
+    final contentCtrl = TextEditingController();
+    var autoSend = true;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('新增快捷回复'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: labelCtrl,
+                decoration: const InputDecoration(
+                  labelText: '按钮标题（如：查看背包）',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: contentCtrl,
+                minLines: 2,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: '发送或填入的内容',
+                  isDense: true,
+                ),
+              ),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('点击后直接发送（取消则仅填入输入框）'),
+                value: autoSend,
+                onChanged: (v) => setLocal(() => autoSend = v ?? true),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('添加'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true &&
+        labelCtrl.text.trim().isNotEmpty &&
+        contentCtrl.text.trim().isNotEmpty) {
+      final s = widget.appState.settings;
+      final item = QuickReplyItem(
+        id: 'qr_${DateTime.now().millisecondsSinceEpoch}',
+        label: labelCtrl.text.trim(),
+        content: contentCtrl.text.trim(),
+        autoSend: autoSend,
+      );
       await widget.appState.updateSettings(
-        widget.appState.settings.copyWith(userName: result),
+        s.copyWith(quickReplies: [...s.quickReplies, item]),
       );
     }
+    labelCtrl.dispose();
+    contentCtrl.dispose();
   }
 
   Future<void> _checkGithubUpdate() async {
@@ -632,88 +904,235 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: AppSettings.presets.map((p) {
-                        return ActionChip(
-                          label: Text(
-                            p.label,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          onPressed: () => _applyPreset(p),
-                        );
-                      }).toList(),
-                    ),
                     const SizedBox(height: 12),
-                    TextField(
-                      controller: _urlCtrl,
-                      onChanged: (_) => _saveApiFields(),
-                      decoration: const InputDecoration(
-                        labelText: 'API Base URL（OpenAI 兼容）',
-                        hintText: 'https://api.deepseek.com/v1',
-                        isDense: true,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _keyCtrl,
-                      obscureText: _obscureKey,
-                      onChanged: (_) => _saveApiFields(),
-                      decoration: InputDecoration(
-                        labelText: 'API Key',
-                        hintText: 'sk-...',
-                        isDense: true,
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _obscureKey
-                                ? Icons.visibility_off_outlined
-                                : Icons.visibility_outlined,
-                            size: 18,
-                          ),
-                          onPressed: () =>
-                              setState(() => _obscureKey = !_obscureKey),
+                    SegmentedButton<ApiEngineType>(
+                      segments: const [
+                        ButtonSegment(
+                          value: ApiEngineType.cloud,
+                          icon: Icon(Icons.cloud_outlined, size: 16),
+                          label: Text('云端 API'),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _modelCtrl,
-                            onChanged: (_) => _saveApiFields(),
-                            decoration: const InputDecoration(
-                              labelText: '模型名称（Model ID）',
-                              hintText: 'deepseek-chat / gemini-2.5-pro',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton.tonal(
-                          onPressed:
-                              _fetchingModels ? null : _fetchAndPickModel,
-                          child: _fetchingModels
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Text('拉取列表'),
+                        ButtonSegment(
+                          value: ApiEngineType.local,
+                          icon: Icon(Icons.bolt_rounded, size: 16),
+                          label: Text('本地离线 GGUF'),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 14),
-                    Divider(
-                      height: 1,
-                      color: magic.glassBorder.withValues(alpha: 0.22),
+                      selected: {s.activeProfile.engineType},
+                      onSelectionChanged: (sel) async {
+                        final nextType = sel.first;
+                        final updated = s.activeProfile.copyWith(
+                          engineType: nextType,
+                        );
+                        await widget.appState.updateSettings(
+                          s.updateActiveProfile(updated),
+                        );
+                      },
                     ),
                     const SizedBox(height: 12),
-                    _buildUsageBalanceCard(magic, s),
+                    if (s.activeProfile.isLocal) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          color: magic.accentGold
+                              .withValues(alpha: magic.isLight ? 0.1 : 0.08),
+                          border: Border.all(
+                            color: magic.accentGold.withValues(alpha: 0.34),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '当前本地模型：${s.activeProfile.displayModelName}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                                color: magic.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '离线基于 llama.cpp（iOS Metal / Android Vulkan）运行，完全免费不扣 API 余额。',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.4,
+                                color: magic.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.tonalIcon(
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MagicPageRoute(
+                                    builder: (_) => LocalModelsScreen(
+                                      appState: widget.appState,
+                                    ),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.memory_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text('管理 / 下载 / 导入本地 GGUF 模型'),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '本地上下文：',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: magic.textSecondary,
+                                  ),
+                                ),
+                                for (final ctxSize in const [2048, 4096, 8192])
+                                  ChoiceChip(
+                                    label: Text('${ctxSize ~/ 1024}K'),
+                                    selected:
+                                        s.activeProfile.localContextSize ==
+                                            ctxSize,
+                                    onSelected: (_) =>
+                                        widget.appState.updateSettings(
+                                      s.updateActiveProfile(
+                                        s.activeProfile.copyWith(
+                                          localContextSize: ctxSize,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '硬件加速：',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: magic.textSecondary,
+                                  ),
+                                ),
+                                ChoiceChip(
+                                  label: const Text('GPU 全开（推荐）'),
+                                  selected: s.activeProfile.localGpuLayers != 0,
+                                  onSelected: (_) =>
+                                      widget.appState.updateSettings(
+                                    s.updateActiveProfile(
+                                      s.activeProfile
+                                          .copyWith(localGpuLayers: -1),
+                                    ),
+                                  ),
+                                ),
+                                ChoiceChip(
+                                  label: const Text('仅 CPU（低显存兜底）'),
+                                  selected: s.activeProfile.localGpuLayers == 0,
+                                  onSelected: (_) =>
+                                      widget.appState.updateSettings(
+                                    s.updateActiveProfile(
+                                      s.activeProfile
+                                          .copyWith(localGpuLayers: 0),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: AppSettings.presets.map((p) {
+                          return ActionChip(
+                            label: Text(
+                              p.label,
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            onPressed: () => _applyPreset(p),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _urlCtrl,
+                        onChanged: (_) => _saveApiFields(),
+                        decoration: const InputDecoration(
+                          labelText: 'API Base URL（OpenAI 兼容）',
+                          hintText: 'https://api.deepseek.com/v1',
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _keyCtrl,
+                        obscureText: _obscureKey,
+                        onChanged: (_) => _saveApiFields(),
+                        decoration: InputDecoration(
+                          labelText: 'API Key',
+                          hintText: 'sk-...',
+                          isDense: true,
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _obscureKey
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                              size: 18,
+                            ),
+                            onPressed: () =>
+                                setState(() => _obscureKey = !_obscureKey),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _modelCtrl,
+                              onChanged: (_) => _saveApiFields(),
+                              decoration: const InputDecoration(
+                                labelText: '模型名称（Model ID）',
+                                hintText: 'deepseek-chat / gemini-2.5-pro',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.tonal(
+                            onPressed:
+                                _fetchingModels ? null : _fetchAndPickModel,
+                            child: _fetchingModels
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Text('拉取列表'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Divider(
+                        height: 1,
+                        color: magic.glassBorder.withValues(alpha: 0.22),
+                      ),
+                      const SizedBox(height: 12),
+                      _buildUsageBalanceCard(magic, s),
+                    ],
                   ],
                 ),
               ),
@@ -967,10 +1386,91 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Icons.person_outline_rounded,
                         color: magic.accentGold,
                       ),
-                      title: const Text('我的称呼（{{user}}）'),
-                      subtitle: Text(s.userName),
-                      trailing: const Icon(Icons.edit_outlined, size: 18),
-                      onTap: _editUserNameDialog,
+                      title: const Text('多套用户人设（Persona / {{user}}）'),
+                      subtitle: Text(
+                        '当前：${s.activePersona.name}（共 ${s.personas.length} 套）',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+                      onTap: _managePersonasDialog,
+                    ),
+                    Divider(
+                      height: 1,
+                      color: magic.glassBorder.withValues(alpha: 0.2),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '生成时滚动行为',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: magic.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            s.chatScrollMode.description,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: magic.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: ChatScrollMode.values.map((m) {
+                              return ChoiceChip(
+                                label: Text(
+                                  m.label,
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                selected: s.chatScrollMode == m,
+                                onSelected: (_) =>
+                                    widget.appState.updateSettings(
+                                  s.copyWith(chatScrollMode: m),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Divider(
+                      height: 1,
+                      color: magic.glassBorder.withValues(alpha: 0.2),
+                    ),
+                    SwitchListTile(
+                      title: const Text('聊天页显示快捷回复栏'),
+                      subtitle: Text('已配置 ${s.quickReplies.length} 个快捷按钮'),
+                      value: s.showQuickReplies,
+                      onChanged: (v) => widget.appState.updateSettings(
+                        s.copyWith(showQuickReplies: v),
+                      ),
+                    ),
+                    ListTile(
+                      dense: true,
+                      leading: Icon(
+                        Icons.flash_on_rounded,
+                        color: magic.accentGold,
+                        size: 19,
+                      ),
+                      title: const Text('管理快捷回复按钮'),
+                      trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+                      onTap: _manageQuickRepliesDialog,
+                    ),
+                    Divider(
+                      height: 1,
+                      color: magic.glassBorder.withValues(alpha: 0.2),
+                    ),
+                    SwitchListTile(
+                      title: const Text('生成完成轻微震动反馈'),
+                      value: s.enableHaptics,
+                      onChanged: (v) => widget.appState.updateSettings(
+                        s.copyWith(enableHaptics: v),
+                      ),
                     ),
                     Divider(
                       height: 1,

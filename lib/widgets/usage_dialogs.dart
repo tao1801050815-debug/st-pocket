@@ -3,7 +3,7 @@ import '../models/usage_stats.dart';
 import '../state/app_state.dart';
 import 'liquid_glass.dart';
 
-/// 配置当前 API 配置档的自定义单价、货币符号与手动预算（适用于无官方查余额接口的服务商，如 Gemini 赠金）。
+/// 配置当前 API 配置档的自定义单价（含缓存命中单价）、货币符号与手动预算。
 Future<void> showPricingBudgetDialog(
   BuildContext context,
   AppState appState,
@@ -12,6 +12,7 @@ Future<void> showPricingBudgetDialog(
   final autoPrice = ModelPricingCatalog.resolve(
     profile.copyWith(
       clearInputPrice: true,
+      clearCachedInputPrice: true,
       clearOutputPrice: true,
       clearCurrencySymbol: true,
     ),
@@ -19,6 +20,9 @@ Future<void> showPricingBudgetDialog(
 
   final inCtrl = TextEditingController(
     text: profile.inputPricePerMillion?.toString() ?? '',
+  );
+  final cachedInCtrl = TextEditingController(
+    text: profile.cachedInputPricePerMillion?.toString() ?? '',
   );
   final outCtrl = TextEditingController(
     text: profile.outputPricePerMillion?.toString() ?? '',
@@ -39,8 +43,8 @@ Future<void> showPricingBudgetDialog(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '当前模型默认参考价（${autoPrice.label}）：\n'
-                '输入 ${autoPrice.currency}${autoPrice.inputPerMillion}/1M · 输出 ${autoPrice.currency}${autoPrice.outputPerMillion}/1M',
+                '当前默认参考价（${autoPrice.label}）：\n'
+                '输入 ${autoPrice.currency}${autoPrice.inputPerMillion}/1M · 缓存命中 ${autoPrice.currency}${autoPrice.cachedInputPerMillion}/1M · 输出 ${autoPrice.currency}${autoPrice.outputPerMillion}/1M',
                 style: const TextStyle(fontSize: 12, height: 1.45),
               ),
               const SizedBox(height: 12),
@@ -61,17 +65,28 @@ Future<void> showPricingBudgetDialog(
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
-                      controller: outCtrl,
+                      controller: cachedInCtrl,
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
-                        labelText: '输出单价 (/1M)',
+                        labelText: '缓存命中 (/1M)',
                         hintText: '留空自动',
                         isDense: true,
                       ),
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: outCtrl,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: '输出单价 (/1M)',
+                  hintText: '留空自动',
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -109,7 +124,7 @@ Future<void> showPricingBudgetDialog(
               ),
               const SizedBox(height: 6),
               const Text(
-                '提示：Gemini AI Studio / OpenAI 官方不支持用 Key 直查余额，填入预算后即可自动按消耗扣减剩余额度。',
+                '提示：多轮长对话会自动按接口返回的缓存命中 Token（如 DeepSeek 1折缓存价）计费；若中转站有独立折扣价，可在此填自定义单价。',
                 style: TextStyle(fontSize: 11.5, height: 1.4),
               ),
             ],
@@ -131,12 +146,15 @@ Future<void> showPricingBudgetDialog(
 
   if (saved == true) {
     final parsedIn = double.tryParse(inCtrl.text.trim());
+    final parsedCached = double.tryParse(cachedInCtrl.text.trim());
     final parsedOut = double.tryParse(outCtrl.text.trim());
     final parsedBudget = double.tryParse(budgetCtrl.text.trim());
 
     final updatedProfile = profile.copyWith(
       inputPricePerMillion: parsedIn,
       clearInputPrice: parsedIn == null,
+      cachedInputPricePerMillion: parsedCached,
+      clearCachedInputPrice: parsedCached == null,
       outputPricePerMillion: parsedOut,
       clearOutputPrice: parsedOut == null,
       currencySymbol: selectedCurrency.isEmpty ? null : selectedCurrency,
@@ -150,6 +168,7 @@ Future<void> showPricingBudgetDialog(
   }
 
   inCtrl.dispose();
+  cachedInCtrl.dispose();
   outCtrl.dispose();
   budgetCtrl.dispose();
 }
@@ -160,8 +179,10 @@ Future<void> showUsageDetailSheet(
   required AppState appState,
   required TokenUsage? lastTurnUsage,
   required int sessionPromptTokens,
+  required int sessionCachedPromptTokens,
   required int sessionCompletionTokens,
   required double sessionCost,
+  required double sessionSavedCost,
   required String sessionCurrency,
 }) async {
   await showModalBottomSheet<void>(
@@ -179,6 +200,11 @@ Future<void> showUsageDetailSheet(
           final balance = appState.currentProfileBalance;
           final refreshing = appState.refreshingBalance;
           final sessionTotal = sessionPromptTokens + sessionCompletionTokens;
+          final sessionCachePct = sessionPromptTokens > 0
+              ? ((sessionCachedPromptTokens / sessionPromptTokens) * 100)
+                  .clamp(0, 100)
+                  .toStringAsFixed(1)
+              : '0.0';
 
           return SafeArea(
             child: Padding(
@@ -187,7 +213,9 @@ Future<void> showUsageDetailSheet(
                 theme: magic,
                 borderRadius: BorderRadius.circular(24),
                 blur: 24,
-                opacity: magic.isLight ? 0.88 : 0.78,
+                opacity: magic.isLight ? 0.92 : 0.90,
+                tintOverride:
+                    magic.isLight ? magic.glassTint : magic.assistantBubbleTint,
                 padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
                 child: SingleChildScrollView(
                   child: Column(
@@ -208,7 +236,9 @@ Future<void> showUsageDetailSheet(
                       Row(
                         children: [
                           Icon(
-                            Icons.account_balance_wallet_rounded,
+                            profile.isLocal
+                                ? Icons.memory_rounded
+                                : Icons.account_balance_wallet_rounded,
                             color: magic.accentGold,
                             size: 20,
                           ),
@@ -223,47 +253,44 @@ Future<void> showUsageDetailSheet(
                               ),
                             ),
                           ),
-                          TextButton.icon(
-                            onPressed: () =>
-                                showPricingBudgetDialog(ctx, appState),
-                            icon: Icon(
-                              Icons.tune_rounded,
-                              size: 16,
-                              color: magic.accentGold,
-                            ),
-                            label: Text(
-                              '单价/预算',
-                              style: TextStyle(
-                                fontSize: 12.5,
+                          if (!profile.isLocal)
+                            TextButton.icon(
+                              onPressed: () =>
+                                  showPricingBudgetDialog(ctx, appState),
+                              icon: Icon(
+                                Icons.tune_rounded,
+                                size: 16,
                                 color: magic.accentGold,
                               ),
+                              label: Text(
+                                '单价/预算',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: magic.accentGold,
+                                ),
+                              ),
                             ),
-                          ),
                         ],
                       ),
                       const SizedBox(height: 10),
-                      // API 剩余余额卡片
+                      // API 剩余余额 / 本地离线免费卡片
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(16),
                           color: magic.accentGold.withValues(
-                            alpha: magic.isLight ? 0.14 : 0.12,
+                            alpha: magic.isLight ? 0.14 : 0.11,
                           ),
                           border: Border.all(
-                            color: magic.accentGold.withValues(alpha: 0.4),
+                            color: magic.accentGold.withValues(alpha: 0.38),
                           ),
                         ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
+                        child: profile.isLocal
+                            ? Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    balance == null
-                                        ? 'API 剩余余额（点击右侧刷新）'
-                                        : '${balance.providerLabel} · ${balance.isManualBudget ? "预算剩余" : "剩余余额"}',
+                                    '本地 GGUF 离线引擎 · 完全免费',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: magic.textSecondary,
@@ -271,67 +298,138 @@ Future<void> showUsageDetailSheet(
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    balance?.balance != null
-                                        ? ModelPricingCatalog.formatMoney(
-                                            balance!.balance!,
-                                            balance.currency,
-                                          )
-                                        : (balance == null ? '--' : '未开通直查'),
+                                    lastTurnUsage?.tokensPerSecond != null
+                                        ? '${lastTurnUsage!.tokensPerSecond!.toStringAsFixed(1)} tok/s'
+                                        : '离线就绪',
                                     style: TextStyle(
-                                      fontSize: 22,
+                                      fontSize: 21,
                                       fontWeight: FontWeight.w800,
                                       color: magic.accentGold,
                                     ),
                                   ),
-                                  if (balance != null &&
-                                      balance.message.isNotEmpty) ...[
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      balance.message,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        height: 1.35,
-                                        color: magic.textSecondary,
-                                      ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '模型：${profile.displayModelName} · 上下文 ${profile.localContextSize}',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: magic.textSecondary,
                                     ),
-                                  ],
+                                  ),
+                                ],
+                              )
+                            : Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          balance == null
+                                              ? 'API 剩余余额（点击右侧刷新）'
+                                              : '${balance.providerLabel} · ${balance.isManualBudget ? "预算剩余" : "剩余余额"}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: magic.textSecondary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          balance?.balance != null
+                                              ? ModelPricingCatalog.formatMoney(
+                                                  balance!.balance!,
+                                                  balance.currency,
+                                                )
+                                              : (balance == null
+                                                  ? '--'
+                                                  : '未开通直查'),
+                                          style: TextStyle(
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w800,
+                                            color: magic.accentGold,
+                                          ),
+                                        ),
+                                        if (balance != null &&
+                                            balance.message.isNotEmpty) ...[
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            balance.message,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              height: 1.35,
+                                              color: magic.textSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton.tonalIcon(
+                                    onPressed: refreshing
+                                        ? null
+                                        : () async {
+                                            try {
+                                              await appState
+                                                  .refreshCurrentBalance();
+                                            } catch (e) {
+                                              if (ctx.mounted) {
+                                                ScaffoldMessenger.of(ctx)
+                                                    .showSnackBar(
+                                                  SnackBar(
+                                                    content: Text('查询余额失败：$e'),
+                                                  ),
+                                                );
+                                              }
+                                            }
+                                          },
+                                    icon: refreshing
+                                        ? const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.refresh_rounded,
+                                            size: 16,
+                                          ),
+                                    label: const Text('刷新'),
+                                  ),
                                 ],
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            FilledButton.tonalIcon(
-                              onPressed: refreshing
-                                  ? null
-                                  : () async {
-                                      try {
-                                        await appState.refreshCurrentBalance();
-                                      } catch (e) {
-                                        if (ctx.mounted) {
-                                          ScaffoldMessenger.of(ctx)
-                                              .showSnackBar(
-                                            SnackBar(
-                                              content: Text('查询余额失败：$e'),
-                                            ),
-                                          );
-                                        }
-                                      }
-                                    },
-                              icon: refreshing
-                                  ? const SizedBox(
-                                      width: 14,
-                                      height: 14,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(Icons.refresh_rounded, size: 16),
-                              label: const Text('刷新'),
-                            ),
-                          ],
-                        ),
                       ),
+                      if (!profile.isLocal && sessionCachedPromptTokens > 0) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            color: const Color(0xFF7DE0B3)
+                                .withValues(alpha: magic.isLight ? 0.18 : 0.11),
+                            border: Border.all(
+                              color: const Color(0xFF7DE0B3)
+                                  .withValues(alpha: 0.42),
+                            ),
+                          ),
+                          child: Text(
+                            '✦ 上下文缓存命中 $sessionCachePct%（已按缓存折扣价计费）\n'
+                            '本会话命中 ${ModelPricingCatalog.formatTokens(sessionCachedPromptTokens)} tok · 相比全价节省约 ${ModelPricingCatalog.formatMoney(sessionSavedCost, sessionCurrency)}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.45,
+                              color: magic.isLight
+                                  ? const Color(0xFF0E5238)
+                                  : const Color(0xFFD6FAEA),
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
-                      // 三栏数据概览
                       Row(
                         children: [
                           Expanded(
@@ -345,7 +443,8 @@ Future<void> showUsageDetailSheet(
                                   : '${ModelPricingCatalog.formatTokens(lastTurnUsage.totalTokens)} tok',
                               sub: lastTurnUsage == null
                                   ? '发送后显示'
-                                  : '${ModelPricingCatalog.formatMoney(lastTurnUsage.cost, lastTurnUsage.currency)}\n入 ${lastTurnUsage.promptTokens} · 出 ${lastTurnUsage.completionTokens}',
+                                  : '${profile.isLocal ? "本地免费" : ModelPricingCatalog.formatMoney(lastTurnUsage.cost, lastTurnUsage.currency)}\n'
+                                      '${lastTurnUsage.cachedPromptTokens > 0 ? "缓存 ${ModelPricingCatalog.formatTokens(lastTurnUsage.cachedPromptTokens)} · 新入 ${ModelPricingCatalog.formatTokens(lastTurnUsage.uncachedPromptTokens)}" : "入 ${lastTurnUsage.promptTokens}"} · 出 ${lastTurnUsage.completionTokens}',
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -356,7 +455,8 @@ Future<void> showUsageDetailSheet(
                               value:
                                   '${ModelPricingCatalog.formatTokens(sessionTotal)} tok',
                               sub:
-                                  '${ModelPricingCatalog.formatMoney(sessionCost, sessionCurrency)}\n入 $sessionPromptTokens · 出 $sessionCompletionTokens',
+                                  '${profile.isLocal ? "本地免费" : ModelPricingCatalog.formatMoney(sessionCost, sessionCurrency)}\n'
+                                  '入 ${ModelPricingCatalog.formatTokens(sessionPromptTokens)} · 出 ${ModelPricingCatalog.formatTokens(sessionCompletionTokens)}',
                             ),
                           ),
                         ],
@@ -364,11 +464,13 @@ Future<void> showUsageDetailSheet(
                       const SizedBox(height: 8),
                       _metricCard(
                         magic,
-                        title: '配置档累计（${stats.requestCount} 次请求 · ${price.label}）',
+                        title:
+                            '配置档累计（${stats.requestCount} 次请求 · ${price.label}）',
                         value:
-                            '${ModelPricingCatalog.formatTokens(stats.totalTokens)} tok  ·  ${ModelPricingCatalog.formatMoney(stats.totalCost, stats.currency)}',
-                        sub:
-                            '累计输入 ${stats.totalPromptTokens} · 累计输出 ${stats.totalCompletionTokens} · 单价 ${price.currency}${price.inputPerMillion}/${price.outputPerMillion} (每1M)',
+                            '${ModelPricingCatalog.formatTokens(stats.totalTokens)} tok  ·  ${profile.isLocal ? "免费" : ModelPricingCatalog.formatMoney(stats.totalCost, stats.currency)}',
+                        sub: profile.isLocal
+                            ? '累计输入 ${stats.totalPromptTokens} · 累计输出 ${stats.totalCompletionTokens}'
+                            : '缓存价 ${price.currency}${price.cachedInputPerMillion} · 未命中 ${price.currency}${price.inputPerMillion} · 输出 ${price.currency}${price.outputPerMillion} (/1M)',
                         trailing: TextButton(
                           onPressed: () async {
                             await appState.resetCurrentProfileUsage();
@@ -402,9 +504,9 @@ Widget _metricCard(
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(14),
-      color: magic.glassTint.withValues(alpha: magic.isLight ? 0.35 : 0.08),
+      color: magic.glassTint.withValues(alpha: magic.isLight ? 0.35 : 0.06),
       border: Border.all(
-        color: magic.glassBorder.withValues(alpha: 0.28),
+        color: magic.glassBorder.withValues(alpha: 0.25),
       ),
     ),
     child: Row(

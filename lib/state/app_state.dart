@@ -8,12 +8,28 @@ import '../models/usage_stats.dart';
 import '../models/world_info.dart';
 import '../services/balance_service.dart';
 import '../services/direct_llm_client.dart';
+import '../services/local_llm_client.dart';
+import '../services/local_model_manager.dart';
 import '../services/local_repository.dart';
 import '../theme/magic_theme.dart';
 
 class AppState extends ChangeNotifier {
   final LocalRepository repo = LocalRepository();
-  final DirectLlmClient llm = DirectLlmClient();
+  final DirectLlmClient cloudLlm = DirectLlmClient();
+  final LocalLlmClient localLlm = LocalLlmClient();
+  final LocalModelManager modelManager = LocalModelManager();
+
+  AppState() {
+    localLlm.onLoadingStateChanged = (loading, status) {
+      _localModelLoading = loading;
+      _localModelStatus = status;
+      notifyListeners();
+    };
+  }
+
+  /// 兼容旧代码引用，同时按当前配置档自动路由到云端 API 或本地 GGUF 引擎。
+  LlmEngine get llm =>
+      _settings.activeProfile.isLocal ? localLlm : cloudLlm;
 
   AppSettings _settings = const AppSettings();
   List<StCharacter> _characters = const [];
@@ -22,6 +38,8 @@ class AppState extends ChangeNotifier {
   Map<String, ProfileUsageStats> _usageByProfile = {};
   final Map<String, ApiBalanceInfo> _balanceByProfile = {};
   bool _refreshingBalance = false;
+  bool _localModelLoading = false;
+  String _localModelStatus = '';
   bool _initialized = false;
 
   AppSettings get settings => _settings;
@@ -30,6 +48,8 @@ class AppState extends ChangeNotifier {
   List<WorldInfoBook> get worldBooks => _worldBooks;
   List<String> get availableModels => _availableModels;
   bool get refreshingBalance => _refreshingBalance;
+  bool get localModelLoading => _localModelLoading;
+  String get localModelStatus => _localModelStatus;
   bool get initialized => _initialized;
 
   ProfileUsageStats get currentProfileUsage {
@@ -118,8 +138,28 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<List<String>> refreshModels() async {
+    final list = await cloudLlm.fetchModels(_settings);
+    _availableModels = list;
+    notifyListeners();
+    return list;
+  }
+
   Future<ApiBalanceInfo> refreshCurrentBalance() async {
     final profile = _settings.activeProfile;
+    if (profile.isLocal) {
+      final localInfo = ApiBalanceInfo(
+        balance: 0,
+        currency: '¥',
+        providerLabel: '本地离线引擎',
+        message: '使用本机 GGUF 离线推理，完全免费、不消耗云端余额',
+        supported: true,
+        fetchedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      _balanceByProfile[profile.id] = localInfo;
+      notifyListeners();
+      return localInfo;
+    }
     _refreshingBalance = true;
     notifyListeners();
     try {
@@ -271,13 +311,6 @@ class AppState extends ChangeNotifier {
     _characters = await repo.loadCharacters();
     _worldBooks = await repo.loadWorldBooks();
     notifyListeners();
-  }
-
-  Future<List<String>> refreshModels() async {
-    final list = await llm.fetchModels(_settings);
-    _availableModels = list;
-    notifyListeners();
-    return list;
   }
 
   List<WorldInfoEntry> collectWorldEntriesForCharacter(StCharacter character) {

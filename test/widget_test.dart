@@ -10,6 +10,7 @@ import 'package:sillytavern_mobile/models/usage_stats.dart';
 import 'package:sillytavern_mobile/models/world_info.dart';
 import 'package:sillytavern_mobile/services/balance_service.dart';
 import 'package:sillytavern_mobile/services/github_updater.dart';
+import 'package:sillytavern_mobile/services/local_model_manager.dart';
 import 'package:sillytavern_mobile/services/local_repository.dart';
 import 'package:sillytavern_mobile/services/png_card_parser.dart';
 import 'package:sillytavern_mobile/services/prompt_builder.dart';
@@ -250,5 +251,85 @@ void main() {
     expect(budgetBalance.isManualBudget, isTrue);
     expect(budgetBalance.balance, closeTo(7.20, 0.0001));
     expect(ModelPricingCatalog.estimateTokens('凡人修仙传 Hello World'), greaterThan(4));
+
+    // 上下文缓存命中 1 折计费验证（1M 输入中 900k 命中缓存 + 100k 未命中）
+    final cachedCost = dsPrice.calculateCost(1000000, 0, cachedPromptTokens: 900000);
+    expect(cachedCost, closeTo(0.38, 0.0001));
+    final savings = dsPrice.calculateCacheSavings(1000000, 900000);
+    expect(savings, closeTo(1.62, 0.0001));
+
+    // 本地 GGUF 配置档免费验证
+    const localProfile = ApiProfile(
+      id: 'loc',
+      name: '本地 Qwen3',
+      engineType: ApiEngineType.local,
+      baseUrl: '',
+      model: 'Qwen3-4B',
+      localModelPath: '/tmp/qwen3.gguf',
+    );
+    expect(ModelPricingCatalog.resolve(localProfile).calculateCost(50000, 10000), 0.0);
+  });
+
+  test('PromptBuilder 支持人设描述、作者注释按深度插入与继续生成', () {
+    const char = StCharacter(id: 'c1', name: '白露剑尊', description: '高冷剑修');
+    const history = [
+      ChatMessage(name: '历飞宇', isUser: true, mes: '第一句'),
+      ChatMessage(name: '白露剑尊', isUser: false, mes: '第二句'),
+      ChatMessage(name: '历飞宇', isUser: true, mes: '第三句'),
+      ChatMessage(name: '白露剑尊', isUser: false, mes: '第四句未完'),
+    ];
+
+    final res = PromptBuilder.build(
+      character: char,
+      history: history,
+      worldEntries: const [],
+      userName: '历飞宇',
+      maxContextTokens: 8192,
+      personaDescription: '身负五行伪灵根的谨慎散修',
+      authorNote: '保持古风白描',
+      authorNoteDepth: 2,
+      continueFromLastAssistant: true,
+    );
+
+    expect(res.messages.first['content'], contains('身负五行伪灵根'));
+    // sys + 2 条前历史 + 作者注释 + 2 条后历史 + 续写指令
+    expect(res.messages[3]['role'], 'system');
+    expect(res.messages[3]['content'], contains('保持古风白描'));
+    expect(res.messages.last['content'], contains('续写'));
+  });
+
+  test('v1.2.0 配置项序列化、镜像下载链接与会话元数据解析正确', () {
+    final settings = AppSettings(
+      chatScrollMode: ChatScrollMode.readingMode,
+      enableHaptics: false,
+      useHfMirror: true,
+      personas: const [
+        UserPersona(id: 'p1', name: '历飞宇', description: '散修'),
+        UserPersona(id: 'p2', name: '哈利', description: '格兰芬多'),
+      ],
+      activePersonaId: 'p2',
+      quickReplies: const [
+        QuickReplyItem(id: 'q1', label: '测试', content: '你好', autoSend: false),
+      ],
+    );
+    final restored = AppSettings.fromJson(settings.toJson());
+    expect(restored.chatScrollMode, ChatScrollMode.readingMode);
+    expect(restored.enableHaptics, isFalse);
+    expect(restored.activePersona.name, '哈利');
+    expect(restored.quickReplies.first.autoSend, isFalse);
+
+    final rec = LocalModelManager.recommendedModels.first;
+    expect(rec.buildDownloadUrl(useMirror: true), startsWith('https://hf-mirror.com/'));
+    expect(rec.buildDownloadUrl(useMirror: false), startsWith('https://huggingface.co/'));
+
+    final meta = ChatSessionMetadata.fromHeaderJson({
+      'chat_metadata': {
+        'note_prompt': '加强战斗描写',
+        'note_depth': 3,
+        'note_enabled': true,
+      },
+    });
+    expect(meta.hasEffectiveNote, isTrue);
+    expect(meta.noteDepth, 3);
   });
 }

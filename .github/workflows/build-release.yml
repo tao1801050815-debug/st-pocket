@@ -82,10 +82,36 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - name: Extract Release Notes from README
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+
+          tag = os.environ["TAG_NAME"].strip()
+          ver = tag.lstrip("v")
+          notes = ""
+          if os.path.exists("README.md"):
+              with open("README.md", "r", encoding="utf-8") as f:
+                  text = f.read()
+              pattern = rf"(?ms)^###\s+v?{re.escape(ver)}\s*\n(.*?)(?=^###\s+|\Z)"
+              m = re.search(pattern, text)
+              if m:
+                  notes = m.group(1).strip()
+
+          if not notes:
+              notes = f"ST Pocket {tag} 自动构建发布版本。"
+
+          with open("release_notes.md", "w", encoding="utf-8") as f:
+              f.write(notes + "\n")
+          print("Extracted release notes:\n" + notes)
+          PY
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          name: "ST Pocket ${{ github.ref_name }}"
+          body_path: release_notes.md
           files: |
             release-assets/ST-Pocket-Android.apk
             release-assets/ST-Pocket-iOS-Unsigned.ipa
@@ -105,6 +131,13 @@ jobs:
           now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           download_url = f"https://github.com/{repo}/releases/download/{tag}/ST-Pocket-iOS-Unsigned.ipa"
 
+          desc = f"ST Pocket {tag} 自动构建发布版本"
+          if os.path.exists("release_notes.md"):
+              with open("release_notes.md", "r", encoding="utf-8") as f:
+                  extracted = f.read().strip()
+                  if extracted:
+                      desc = extracted
+
           with open("apps.json", "r", encoding="utf-8") as f:
               data = json.load(f)
 
@@ -113,13 +146,13 @@ jobs:
           app["versionDate"] = now_iso
           app["downloadURL"] = download_url
           app["size"] = ipa_size
-          app["versionDescription"] = f"ST Pocket {tag} 自动构建发布版本"
+          app["versionDescription"] = desc
 
           versions = [v for v in app.get("versions", []) if v.get("version") != version]
           versions.insert(0, {
               "version": version,
               "date": now_iso,
-              "localizedDescription": f"ST Pocket {tag} 自动构建发布版本",
+              "localizedDescription": desc,
               "downloadURL": download_url,
               "size": ipa_size,
           })

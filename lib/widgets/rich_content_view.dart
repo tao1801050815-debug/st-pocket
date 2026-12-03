@@ -91,6 +91,7 @@ class RichContentView extends StatelessWidget {
   Widget _buildMarkdown(BuildContext context, String data) {
     final theme = Theme.of(context);
     final color = textColor ?? theme.colorScheme.onSurface;
+    final accent = theme.colorScheme.primary;
     return MarkdownBody(
       data: data,
       selectable: true,
@@ -101,16 +102,84 @@ class RichContentView extends StatelessWidget {
           fontSize: 15,
           height: 1.6,
         ),
+        a: TextStyle(
+          color: accent,
+          decoration: TextDecoration.underline,
+          decorationColor: accent.withValues(alpha: 0.7),
+        ),
         em: TextStyle(
-          color: color.withValues(alpha: 0.85),
+          color: color.withValues(alpha: 0.88),
           fontStyle: FontStyle.italic,
         ),
         strong: TextStyle(
           color: color,
           fontWeight: FontWeight.w700,
         ),
-        blockquote: TextStyle(
+        del: TextStyle(
+          color: color.withValues(alpha: 0.65),
+          decoration: TextDecoration.lineThrough,
+          decorationColor: color.withValues(alpha: 0.65),
+        ),
+        listBullet: TextStyle(
+          color: accent,
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          height: 1.6,
+        ),
+        checkbox: TextStyle(
+          color: accent,
+          fontSize: 15,
+        ),
+        h1: TextStyle(
+          color: accent,
+          fontSize: 21,
+          fontWeight: FontWeight.w700,
+          height: 1.4,
+        ),
+        h2: TextStyle(
+          color: accent,
+          fontSize: 18.5,
+          fontWeight: FontWeight.w700,
+          height: 1.4,
+        ),
+        h3: TextStyle(
+          color: color,
+          fontSize: 16.5,
+          fontWeight: FontWeight.w700,
+          height: 1.45,
+        ),
+        h4: TextStyle(
+          color: color,
+          fontSize: 15.5,
+          fontWeight: FontWeight.w700,
+          height: 1.45,
+        ),
+        h5: TextStyle(
+          color: color.withValues(alpha: 0.92),
+          fontSize: 14.5,
+          fontWeight: FontWeight.w700,
+        ),
+        h6: TextStyle(
           color: color.withValues(alpha: 0.85),
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+        tableHead: TextStyle(
+          color: accent,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+        ),
+        tableBody: TextStyle(
+          color: color,
+          fontSize: 13.5,
+          height: 1.45,
+        ),
+        tableBorder: TableBorder.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+          width: 0.8,
+        ),
+        blockquote: TextStyle(
+          color: color.withValues(alpha: 0.88),
           fontSize: 14,
           height: 1.5,
         ),
@@ -118,7 +187,7 @@ class RichContentView extends StatelessWidget {
           color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
           border: Border(
             left: BorderSide(
-              color: theme.colorScheme.primary.withValues(alpha: 0.8),
+              color: accent.withValues(alpha: 0.8),
               width: 3,
             ),
           ),
@@ -130,7 +199,7 @@ class RichContentView extends StatelessWidget {
         code: TextStyle(
           fontFamily: 'monospace',
           fontSize: 13,
-          color: theme.colorScheme.tertiary,
+          color: accent,
           backgroundColor:
               theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
         ),
@@ -268,7 +337,6 @@ class _LatexPanelCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final fcolorMatch =
         RegExp(r'\\fcolorbox\{([^}]+)\}\{([^}]+)\}').firstMatch(rawTex);
     final borderColor =
@@ -340,14 +408,29 @@ class _LatexPanelCard extends StatelessWidget {
                     p: TextStyle(
                       color: i == 0
                           ? borderColor
-                          : cs.onSurface.withValues(alpha: 0.94),
+                          : const Color(0xFFF3F4F6).withValues(alpha: 0.94),
                       fontSize: i == 0 ? 15.5 : 14,
                       fontWeight: i == 0 ? FontWeight.w700 : FontWeight.w400,
                       height: 1.5,
                     ),
+                    listBullet: TextStyle(
+                      color: borderColor,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    em: TextStyle(
+                      color: const Color(0xFFF3F4F6).withValues(alpha: 0.85),
+                      fontStyle: FontStyle.italic,
+                    ),
                     strong: TextStyle(
                       color: borderColor.withValues(alpha: 0.95),
                       fontWeight: FontWeight.w700,
+                    ),
+                    code: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12.5,
+                      color: borderColor,
+                      backgroundColor: Colors.white.withValues(alpha: 0.08),
                     ),
                   ),
                 ),

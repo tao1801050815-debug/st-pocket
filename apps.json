@@ -16,12 +16,19 @@
       "localizedDescription": "无需连接电脑的独立 SillyTavern 手机端，支持 PNG/JSON 角色卡导入、3 轮递归世界书、SillyTavern 预设与正则、多 API 配置档、思维链折叠与修仙面板原生渲染，内置 5 套魔法典籍主题与高透液态玻璃 UI。",
       "iconURL": "https://raw.githubusercontent.com/tao1801050815-debug/st-pocket/main/assets/app_icon.png",
       "tintColor": "#B71C2E",
-      "version": "1.1.5",
-      "versionDate": "2026-12-03T08:42:45Z",
-      "versionDescription": "ST Pocket v1.1.5 自动构建发布版本",
-      "downloadURL": "https://github.com/tao1801050815-debug/st-pocket/releases/download/v1.1.5/ST-Pocket-iOS-Unsigned.ipa",
-      "size": 13004832,
+      "version": "1.2.0",
+      "versionDate": "2026-12-03T12:36:15Z",
+      "versionDescription": "- 新增：云端 API + 本地 GGUF 离线双引擎（基于 `llamadart` / `llama.cpp`，支持 iOS Metal / Android Vulkan，内置 Qwen3-4B / Qwen3-1.7B / Gemma-3-4B 国内镜像断点续传下载与本地 `.gguf` 导入）\n- 新增：生成时滚动行为 3 选 1（默认「生成完平滑滚回本次回复开头」，支持手动上滑智能暂停跟随与右下角「↓ 最新」悬浮按钮）\n- 新增：聊天页沉浸式一体化视觉重构（`Stack` 全屏滚动 + 同色系深透液态玻璃计价栏与输入框 + 柔和渐隐过渡）\n- 新增：继续生成、快捷回复栏、会话作者注释（Author's Note）、多套用户人设（Persona）、聊天记录搜索高亮跳转、会话重命名/删除/从消息开分支、生成完成震动反馈\n- 修复：进入对话时无法稳定定位到最新一条消息的问题（改为按文件修改时间排序 + 记住上次会话 + 逐帧收敛定位）\n- 修复：暗色主题下 Markdown 数字序号、标题、表格、删除线与链接发黑看不清的问题\n- 修复：多轮长对话计费虚高问题，现自动解析上下文缓存命中（如 DeepSeek 1 折缓存价）并展示命中率与节省金额\n- 优化：每次发布自动将本版中文更新说明同步至 GitHub Release、App 更新弹窗与全能签 `apps.json` 软件源",
+      "downloadURL": "https://github.com/tao1801050815-debug/st-pocket/releases/download/v1.2.0/ST-Pocket-iOS-Unsigned.ipa",
+      "size": 20219186,
       "versions": [
+        {
+          "version": "1.2.0",
+          "date": "2026-12-03T12:36:15Z",
+          "localizedDescription": "- 新增：云端 API + 本地 GGUF 离线双引擎（基于 `llamadart` / `llama.cpp`，支持 iOS Metal / Android Vulkan，内置 Qwen3-4B / Qwen3-1.7B / Gemma-3-4B 国内镜像断点续传下载与本地 `.gguf` 导入）\n- 新增：生成时滚动行为 3 选 1（默认「生成完平滑滚回本次回复开头」，支持手动上滑智能暂停跟随与右下角「↓ 最新」悬浮按钮）\n- 新增：聊天页沉浸式一体化视觉重构（`Stack` 全屏滚动 + 同色系深透液态玻璃计价栏与输入框 + 柔和渐隐过渡）\n- 新增：继续生成、快捷回复栏、会话作者注释（Author's Note）、多套用户人设（Persona）、聊天记录搜索高亮跳转、会话重命名/删除/从消息开分支、生成完成震动反馈\n- 修复：进入对话时无法稳定定位到最新一条消息的问题（改为按文件修改时间排序 + 记住上次会话 + 逐帧收敛定位）\n- 修复：暗色主题下 Markdown 数字序号、标题、表格、删除线与链接发黑看不清的问题\n- 修复：多轮长对话计费虚高问题，现自动解析上下文缓存命中（如 DeepSeek 1 折缓存价）并展示命中率与节省金额\n- 优化：每次发布自动将本版中文更新说明同步至 GitHub Release、App 更新弹窗与全能签 `apps.json` 软件源",
+          "downloadURL": "https://github.com/tao1801050815-debug/st-pocket/releases/download/v1.2.0/ST-Pocket-iOS-Unsigned.ipa",
+          "size": 20219186
+        },
         {
           "version": "1.1.5",
           "date": "2026-12-03T08:42:45Z",

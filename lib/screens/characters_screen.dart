@@ -21,13 +21,133 @@ class _CharactersScreenState extends State<CharactersScreen> {
   String _query = '';
   bool _importing = false;
 
-  Future<void> _importCharacter() async {
+  Future<void> _showImportMenu() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.folder_open_rounded),
+              title: const Text('从文件导入角色卡'),
+              subtitle: const Text('支持 .png、.json、.txt、.md'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _importCharacterFromFile();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_note_rounded),
+              title: const Text('粘贴文本 / 手动创建角色'),
+              subtitle: const Text('直接粘贴设定文本或 JSON 角色卡内容'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _createCharacterFromTextDialog();
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _createCharacterFromTextDialog() async {
+    final nameCtrl = TextEditingController();
+    final contentCtrl = TextEditingController();
+    final firstMesCtrl = TextEditingController();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('粘贴文本创建角色'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: '角色名称（粘贴 JSON 时可留空）',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: contentCtrl,
+                minLines: 5,
+                maxLines: 10,
+                decoration: const InputDecoration(
+                  labelText: '角色设定 / 直接粘贴文本或 JSON',
+                  alignLabelWithHint: true,
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: firstMesCtrl,
+                minLines: 2,
+                maxLines: 5,
+                decoration: const InputDecoration(
+                  labelText: '开场白（可选）',
+                  alignLabelWithHint: true,
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (contentCtrl.text.trim().isEmpty) return;
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('创建角色'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      try {
+        final created = await widget.appState.createCharacterFromText(
+          name: nameCtrl.text.trim().isEmpty ? '自定义角色' : nameCtrl.text.trim(),
+          rawText: contentCtrl.text.trim(),
+          firstMes: firstMesCtrl.text.trim(),
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('已创建角色：${created.name}')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('创建失败：$e')),
+          );
+        }
+      }
+    }
+
+    nameCtrl.dispose();
+    contentCtrl.dispose();
+    firstMesCtrl.dispose();
+  }
+
+  Future<void> _importCharacterFromFile() async {
     if (_importing) return;
     setState(() => _importing = true);
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['png', 'json'],
+        allowedExtensions: ['png', 'json', 'txt', 'md'],
         withData: true,
       );
       if (result == null || result.files.isEmpty) return;
@@ -265,7 +385,7 @@ class _CharactersScreenState extends State<CharactersScreen> {
                     horizontal: 12,
                     vertical: 7,
                   ),
-                  onTap: _importing ? null : _importCharacter,
+                  onTap: _importing ? null : _showImportMenu,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -358,7 +478,7 @@ class _CharactersScreenState extends State<CharactersScreen> {
                 child: filtered.isEmpty
                     ? Center(
                         child: Text(
-                          '点击右上角「导入角色」添加 .png 或 .json 角色卡',
+                          '点击右上角「导入角色」导入 .png / .json / .txt 或粘贴文本建卡',
                           style: TextStyle(color: magic.textSecondary),
                         ),
                       )

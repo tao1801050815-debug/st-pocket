@@ -85,9 +85,9 @@ class LocalRepository {
         description:
             '你是一位友好、博学的向导，帮助{{user}}快速测试 ST Pocket 手机端的大模型连接与对话体验。',
         firstMes:
-            '你好，{{user}}！欢迎使用 **ST Pocket 独立手机版**。\n\n'
-            '1. 先点击底部 **「设置」** 填入你的 API 地址、API Key 和模型名；\n'
-            '2. 点击底部 **「角色」** 右上角的 **「+」** 即可导入同学发的 `.png` 或 `.json` 角色卡；\n'
+            '你好，{{user}}！欢迎使用 **ST Pocket**。\n\n'
+            '1. 点击底部 **「设置」** 填入你的 API 地址、API Key 和模型名；\n'
+            '2. 点击底部 **「角色」** 右上角的 **「导入角色」**，支持导入 `.png` / `.json` / `.txt` 角色卡，或直接粘贴文本创建；\n'
             '3. 点击底部 **「世界书」** 导入 `.json` 世界书并绑定给角色。\n\n'
             '配好 API 后，直接给我发一句话测试连接吧！',
         creatorNotes: '内置示例角色，用于测试 API 是否连通',
@@ -148,8 +148,20 @@ class LocalRepository {
         throw const FormatException('JSON 角色卡格式无效');
       }
       cardJson = decoded;
+    } else if (lower.endsWith('.txt') || lower.endsWith('.md')) {
+      final text = utf8.decode(bytes, allowMalformed: true).trim();
+      if (text.isEmpty) {
+        throw const FormatException('文本文件内容为空');
+      }
+      final fallbackName = fileName
+          .replaceAll(RegExp(r'\.(txt|md)$', caseSensitive: false), '')
+          .trim();
+      cardJson = parseTextCharacterPayload(
+        rawText: text,
+        fallbackName: fallbackName.isEmpty ? '文本角色' : fallbackName,
+      );
     } else {
-      throw const FormatException('仅支持 .png 或 .json 格式的 SillyTavern 角色卡');
+      throw const FormatException('仅支持 .png、.json、.txt 或 .md 格式的角色卡');
     }
 
     final character = StCharacter.fromJson(
@@ -158,6 +170,65 @@ class LocalRepository {
       avatarLocalPath: avatarPath,
     ).copyWith(updatedAt: DateTime.now().millisecondsSinceEpoch);
 
+    await saveCharacter(character);
+    return character;
+  }
+
+  /// 解析纯文本（或伪装成 .txt 的 JSON）为标准角色卡结构。
+  static Map<String, dynamic> parseTextCharacterPayload({
+    required String rawText,
+    required String fallbackName,
+    String? customFirstMes,
+  }) {
+    final trimmed = rawText.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is Map<String, dynamic>) {
+          return decoded;
+        }
+      } catch (_) {
+        // 不是合法 JSON，按普通纯文本设定处理
+      }
+    }
+
+    var description = trimmed;
+    var firstMes = (customFirstMes ?? '').trim();
+
+    if (firstMes.isEmpty) {
+      final greetingMatch = RegExp(
+        r'(?:^|\n)\s*(?:开场白|首句|First\s*Message)\s*[:：]\s*([\s\S]+)$',
+        caseSensitive: false,
+      ).firstMatch(trimmed);
+      if (greetingMatch != null) {
+        firstMes = (greetingMatch.group(1) ?? '').trim();
+        description = trimmed.substring(0, greetingMatch.start).trim();
+      }
+    }
+
+    return {
+      'name': fallbackName.trim().isEmpty ? '未命名角色' : fallbackName.trim(),
+      'description': description,
+      'first_mes': firstMes,
+      'creator_notes': '从文本导入的角色卡',
+    };
+  }
+
+  Future<StCharacter> createCharacterFromText({
+    required String name,
+    required String rawText,
+    String firstMes = '',
+  }) async {
+    final id = 'char_${DateTime.now().millisecondsSinceEpoch}';
+    final cardJson = parseTextCharacterPayload(
+      rawText: rawText,
+      fallbackName: name,
+      customFirstMes: firstMes,
+    );
+    final character = StCharacter.fromJson(
+      cardJson,
+      fallbackId: id,
+    ).copyWith(updatedAt: DateTime.now().millisecondsSinceEpoch);
     await saveCharacter(character);
     return character;
   }

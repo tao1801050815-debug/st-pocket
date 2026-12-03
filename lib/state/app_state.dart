@@ -61,6 +61,21 @@ class AppState extends ChangeNotifier {
     return imported;
   }
 
+  Future<StCharacter> createCharacterFromText({
+    required String name,
+    required String rawText,
+    String firstMes = '',
+  }) async {
+    final created = await repo.createCharacterFromText(
+      name: name,
+      rawText: rawText,
+      firstMes: firstMes,
+    );
+    _characters = await repo.loadCharacters();
+    notifyListeners();
+    return created;
+  }
+
   Future<void> deleteCharacter(StCharacter character) async {
     await repo.deleteCharacter(character);
     _characters = await repo.loadCharacters();

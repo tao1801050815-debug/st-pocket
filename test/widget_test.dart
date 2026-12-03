@@ -8,6 +8,7 @@ import 'package:sillytavern_mobile/models/prompt_preset.dart';
 import 'package:sillytavern_mobile/models/regex_rule.dart';
 import 'package:sillytavern_mobile/models/world_info.dart';
 import 'package:sillytavern_mobile/services/github_updater.dart';
+import 'package:sillytavern_mobile/services/local_repository.dart';
 import 'package:sillytavern_mobile/services/png_card_parser.dart';
 import 'package:sillytavern_mobile/services/prompt_builder.dart';
 import 'package:sillytavern_mobile/services/reasoning_parser.dart';
@@ -175,11 +176,28 @@ void main() {
     expect(migrated.model, 'demo-model');
   });
 
+  test('LocalRepository 解析纯文本与 JSON 文本角色卡', () {
+    final plain = LocalRepository.parseTextCharacterPayload(
+      rawText: '身份：昆仑剑修\n性格：清冷果决\n开场白：道友请留步。',
+      fallbackName: '清霜剑尊',
+    );
+    expect(plain['name'], '清霜剑尊');
+    expect(plain['description'], contains('昆仑剑修'));
+    expect(plain['first_mes'], '道友请留步。');
+
+    final jsonText = LocalRepository.parseTextCharacterPayload(
+      rawText: '{"name":"星辰法师","description":"霍格沃茨毕业生"}',
+      fallbackName: '忽略名',
+    );
+    expect(jsonText['name'], '星辰法师');
+    expect(jsonText['description'], '霍格沃茨毕业生');
+  });
+
   test('GithubUpdater 版本号比较与双端下载地址分流正确', () {
-    expect(GithubUpdater.isNewer('v1.1.4', '1.1.3'), isTrue);
+    expect(GithubUpdater.isNewer('v1.1.5', '1.1.4'), isTrue);
     expect(GithubUpdater.isNewer('v1.2.0', '1.1.9'), isTrue);
-    expect(GithubUpdater.isNewer('v1.1.3', '1.1.3'), isFalse);
-    expect(GithubUpdater.isNewer('v1.0.9', '1.1.3'), isFalse);
+    expect(GithubUpdater.isNewer('v1.1.4', '1.1.4'), isFalse);
+    expect(GithubUpdater.isNewer('v1.0.9', '1.1.4'), isFalse);
 
     const release = GithubReleaseInfo(
       tagName: 'v1.1.2',

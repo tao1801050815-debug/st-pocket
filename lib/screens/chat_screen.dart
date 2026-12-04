@@ -47,8 +47,17 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _showScrollToBottomFab = false;
   int? _highlightedIndex;
   Timer? _highlightTimer;
+  Timer? _streamFlushTimer;
   StreamSubscription<StreamChunk>? _genSub;
   TokenUsage? _lastTurnUsage;
+  ({
+    int prompt,
+    int cachedPrompt,
+    int completion,
+    double cost,
+    double savedCost,
+    String currency,
+  })? _sessionUsageCache;
 
   @override
   void initState() {
@@ -62,6 +71,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _highlightTimer?.cancel();
+    _streamFlushTimer?.cancel();
     _genSub?.cancel();
     widget.appState.llm.cancelActiveGeneration();
     _scrollCtrl.removeListener(_handleScrollPosition);
@@ -92,6 +102,19 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       await widget.appState.refreshCurrentBalance();
     } catch (_) {}
+  }
+
+  ({
+    int prompt,
+    int cachedPrompt,
+    int completion,
+    double cost,
+    double savedCost,
+    String currency,
+  }) _refreshSessionUsageCache() {
+    final summary = _computeSessionUsage();
+    _sessionUsageCache = summary;
+    return summary;
   }
 
   ({
@@ -189,6 +212,7 @@ class _ChatScreenState extends State<ChatScreen> {
         break;
       }
     }
+    _refreshSessionUsageCache();
     await widget.appState.repo.setLastSessionId(_character.id, sessionId);
     if (mounted) {
       setState(() {});
@@ -232,6 +256,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_character.firstMes.trim().isNotEmpty) {
       _messages.add(_buildGreetingMessage(userName));
     }
+    _refreshSessionUsageCache();
     await _persistChat();
     await widget.appState.repo
         .setLastSessionId(_character.id, _currentSessionId);
@@ -441,6 +466,35 @@ class _ChatScreenState extends State<ChatScreen> {
       settings: settings,
     );
 
+    var firstChunkFlushed = false;
+    void flushStreamToUi({bool allowScroll = true}) {
+      _streamFlushTimer?.cancel();
+      _streamFlushTimer = null;
+      if (!mounted || targetIndex < 0 || targetIndex >= _messages.length) {
+        return;
+      }
+      final cur = _messages[targetIndex];
+      final nextContent = contentBuf.toString();
+      final nextReasoning = reasoningBuf.toString();
+      if (cur.mes == nextContent && cur.reasoning == nextReasoning) {
+        return;
+      }
+      final nextSwipes = List<String>.from(cur.swipes);
+      if (cur.swipeId >= 0 && cur.swipeId < nextSwipes.length) {
+        nextSwipes[cur.swipeId] = nextContent;
+      }
+      setState(() {
+        _messages[targetIndex] = cur.copyWith(
+          mes: nextContent,
+          swipes: nextSwipes,
+          reasoningText: nextReasoning,
+        );
+      });
+      if (allowScroll && settings.chatScrollMode != ChatScrollMode.readingMode) {
+        _scrollToBottom(jump: true);
+      }
+    }
+
     _genSub = stream.listen(
       (chunk) {
         if (chunk.contentDelta.isNotEmpty) {
@@ -469,26 +523,18 @@ class _ChatScreenState extends State<ChatScreen> {
           return;
         }
 
-        final cur = _messages[targetIndex];
-        final nextContent = contentBuf.toString();
-        final nextSwipes = List<String>.from(cur.swipes);
-        if (cur.swipeId >= 0 && cur.swipeId < nextSwipes.length) {
-          nextSwipes[cur.swipeId] = nextContent;
-        }
-        if (mounted) {
-          setState(() {
-            _messages[targetIndex] = cur.copyWith(
-              mes: nextContent,
-              swipes: nextSwipes,
-              reasoningText: reasoningBuf.toString(),
-            );
-          });
-          if (settings.chatScrollMode != ChatScrollMode.readingMode) {
-            _scrollToBottom();
-          }
+        if (!firstChunkFlushed) {
+          firstChunkFlushed = true;
+          flushStreamToUi();
+        } else {
+          _streamFlushTimer ??= Timer(
+            const Duration(milliseconds: 65),
+            flushStreamToUi,
+          );
         }
       },
       onError: (err) async {
+        flushStreamToUi(allowScroll: false);
         if (mounted) {
           setState(() => _generating = false);
           ScaffoldMessenger.of(context).showSnackBar(
@@ -498,6 +544,7 @@ class _ChatScreenState extends State<ChatScreen> {
         await _persistChat();
       },
       onDone: () async {
+        flushStreamToUi(allowScroll: false);
         final hasServerUsage =
             serverPromptTokens != null || serverCompletionTokens != null;
         final promptTok = serverPromptTokens ??
@@ -534,6 +581,7 @@ class _ChatScreenState extends State<ChatScreen> {
           _messages[targetIndex] = cur.copyWith(extra: nextExtra);
         }
         _lastTurnUsage = usage;
+        _refreshSessionUsageCache();
         await widget.appState.recordUsage(usage);
 
         if (mounted) {
@@ -553,6 +601,8 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _stopGeneration() {
+    _streamFlushTimer?.cancel();
+    _streamFlushTimer = null;
     _genSub?.cancel();
     widget.appState.llm.cancelActiveGeneration();
     setState(() => _generating = false);
@@ -632,6 +682,7 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _messages.removeAt(index);
       _messageKeys.clear();
+      _refreshSessionUsageCache();
     });
     await _persistChat();
   }
@@ -1079,7 +1130,7 @@ class _ChatScreenState extends State<ChatScreen> {
         final curSettings = widget.appState.settings;
         final curMagic = widget.appState.magicTheme;
         final profile = curSettings.activeProfile;
-        final session = _computeSessionUsage();
+        final session = _sessionUsageCache ?? _refreshSessionUsageCache();
         final sessionTotalTokens = session.prompt + session.completion;
         final balance = widget.appState.currentProfileBalance;
         final refreshingBalance = widget.appState.refreshingBalance;
@@ -1258,7 +1309,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             child: LiquidGlass(
                               theme: curMagic,
                               borderRadius: BorderRadius.circular(14),
-                              blur: 18,
+                              blur: 12,
                               opacity: curMagic.isLight ? 0.56 : 0.72,
                               tintOverride: _surfaceGlassTint(curMagic),
                               borderOverride: BorderSide(
@@ -1463,7 +1514,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: LiquidGlass(
                       theme: curMagic,
                       borderRadius: BorderRadius.circular(18),
-                      blur: 16,
+                      enableBlur: false,
                       opacity: curMagic.isLight ? 0.78 : 0.84,
                       tintOverride: _surfaceGlassTint(curMagic),
                       borderOverride: BorderSide(
@@ -1548,7 +1599,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     child: LiquidGlass(
                                       theme: curMagic,
                                       borderRadius: BorderRadius.circular(11),
-                                      blur: 14,
+                                      enableBlur: false,
                                       opacity: curMagic.isLight ? 0.55 : 0.72,
                                       tintOverride: _surfaceGlassTint(curMagic),
                                       borderOverride: BorderSide(
@@ -1580,7 +1631,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           LiquidGlass(
                             theme: curMagic,
                             borderRadius: BorderRadius.circular(26),
-                            blur: 20,
+                            blur: 12,
                             opacity: curMagic.isLight ? 0.62 : 0.78,
                             tintOverride: _surfaceGlassTint(curMagic),
                             borderOverride: BorderSide(

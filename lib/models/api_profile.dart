@@ -345,6 +345,8 @@ class AppSettings {
   final bool enableStreaming;
   final bool enableLatexPanels;
   final bool showUsageBar;
+  final bool enableBackgroundAnimation;
+  final bool enableBlurEffects;
   final List<String> globalWorldNames;
   final String themeId;
   final String githubRepo;
@@ -372,6 +374,8 @@ class AppSettings {
     this.enableStreaming = true,
     this.enableLatexPanels = true,
     this.showUsageBar = true,
+    this.enableBackgroundAnimation = false,
+    this.enableBlurEffects = true,
     this.globalWorldNames = const [],
     this.themeId = 'crimson_gold',
     this.githubRepo = 'tao1801050815-debug/st-pocket',
@@ -485,6 +489,8 @@ class AppSettings {
     bool? enableStreaming,
     bool? enableLatexPanels,
     bool? showUsageBar,
+    bool? enableBackgroundAnimation,
+    bool? enableBlurEffects,
     List<String>? globalWorldNames,
     String? themeId,
     String? githubRepo,
@@ -555,6 +561,9 @@ class AppSettings {
       enableStreaming: enableStreaming ?? this.enableStreaming,
       enableLatexPanels: enableLatexPanels ?? this.enableLatexPanels,
       showUsageBar: showUsageBar ?? this.showUsageBar,
+      enableBackgroundAnimation:
+          enableBackgroundAnimation ?? this.enableBackgroundAnimation,
+      enableBlurEffects: enableBlurEffects ?? this.enableBlurEffects,
       globalWorldNames: globalWorldNames ?? this.globalWorldNames,
       themeId: themeId ?? this.themeId,
       githubRepo: githubRepo ?? this.githubRepo,
@@ -585,6 +594,8 @@ class AppSettings {
         'enableStreaming': enableStreaming,
         'enableLatexPanels': enableLatexPanels,
         'showUsageBar': showUsageBar,
+        'enableBackgroundAnimation': enableBackgroundAnimation,
+        'enableBlurEffects': enableBlurEffects,
         'globalWorldNames': globalWorldNames,
         'themeId': themeId,
         'githubRepo': githubRepo,
@@ -686,6 +697,9 @@ class AppSettings {
       enableStreaming: json['enableStreaming'] as bool? ?? true,
       enableLatexPanels: json['enableLatexPanels'] as bool? ?? true,
       showUsageBar: json['showUsageBar'] as bool? ?? true,
+      enableBackgroundAnimation:
+          json['enableBackgroundAnimation'] as bool? ?? false,
+      enableBlurEffects: json['enableBlurEffects'] as bool? ?? true,
       globalWorldNames:
           globals is List ? globals.whereType<String>().toList() : const [],
       themeId: json['themeId'] as String? ?? 'crimson_gold',

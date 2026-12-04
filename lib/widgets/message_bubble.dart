@@ -52,11 +52,44 @@ class MessageBubble extends StatefulWidget {
 
 class _MessageBubbleState extends State<MessageBubble> {
   late bool _thinkingExpanded;
+  String? _cachedRawMes;
+  String? _cachedRawReasoning;
+  List<RegexRule>? _cachedRegexRules;
+  late ParsedReasoningContent _parsed;
+  late String _displayContent;
 
   @override
   void initState() {
     super.initState();
     _thinkingExpanded = !widget.collapseThinkingByDefault;
+    _recomputeDisplayIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(covariant MessageBubble oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _recomputeDisplayIfNeeded();
+  }
+
+  void _recomputeDisplayIfNeeded() {
+    final msg = widget.message;
+    if (_cachedRawMes == msg.mes &&
+        _cachedRawReasoning == msg.reasoning &&
+        identical(_cachedRegexRules, widget.regexRules)) {
+      return;
+    }
+    _cachedRawMes = msg.mes;
+    _cachedRawReasoning = msg.reasoning;
+    _cachedRegexRules = widget.regexRules;
+    _parsed = ReasoningParser.split(
+      rawContent: msg.mes,
+      externalReasoning: msg.reasoning,
+    );
+    _displayContent = RegexProcessor.apply(
+      _parsed.content,
+      widget.regexRules,
+      forDisplay: true,
+    );
   }
 
   @override
@@ -64,16 +97,8 @@ class _MessageBubbleState extends State<MessageBubble> {
     final magic = widget.magicTheme;
     final msg = widget.message;
     final isUser = msg.isUser;
-
-    final parsed = ReasoningParser.split(
-      rawContent: msg.mes,
-      externalReasoning: msg.reasoning,
-    );
-    final displayContent = RegexProcessor.apply(
-      parsed.content,
-      widget.regexRules,
-      forDisplay: true,
-    );
+    final parsed = _parsed;
+    final displayContent = _displayContent;
 
     final bubbleRadius = BorderRadius.only(
       topLeft: Radius.circular(isUser ? 18 : 6),
@@ -82,9 +107,10 @@ class _MessageBubbleState extends State<MessageBubble> {
       bottomRight: const Radius.circular(18),
     );
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: Column(
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        child: Column(
         crossAxisAlignment:
             isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
@@ -151,7 +177,7 @@ class _MessageBubbleState extends State<MessageBubble> {
             child: LiquidGlass(
               theme: magic,
               borderRadius: bubbleRadius,
-              blur: 14,
+              enableBlur: false,
               opacity: isUser
                   ? (magic.isLight ? 0.34 : 0.30)
                   : (magic.isLight ? 0.44 : 0.56),
@@ -222,6 +248,7 @@ class _MessageBubbleState extends State<MessageBubble> {
             _buildSwipeBar(context, msg),
           ],
         ],
+      ),
       ),
     );
   }

@@ -862,6 +862,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         );
                       }).toList(),
                     ),
+                    const SizedBox(height: 10),
+                    Divider(
+                      height: 1,
+                      color: magic.glassBorder.withValues(alpha: 0.22),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('背景微动效（魔法阵旋转）'),
+                      subtitle: const Text(
+                        '默认关闭以零重绘省电降温；开启后背景星象阵缓慢旋转',
+                        style: TextStyle(fontSize: 11.5),
+                      ),
+                      value: s.enableBackgroundAnimation,
+                      onChanged: (v) => widget.appState.updateSettings(
+                        s.copyWith(enableBackgroundAnimation: v),
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('悬浮栏毛玻璃模糊'),
+                      subtitle: const Text(
+                        '仅作用于顶部计价栏/输入框/底栏；关闭后彻底零模糊极致省电',
+                        style: TextStyle(fontSize: 11.5),
+                      ),
+                      value: s.enableBlurEffects,
+                      onChanged: (v) => widget.appState.updateSettings(
+                        s.copyWith(enableBlurEffects: v),
+                      ),
+                    ),
                   ],
                 ),
               ),

@@ -2,7 +2,7 @@
   <img src="assets/app_icon.png" alt="ST Pocket 封面" width="220" />
 </p>
 
-# ST Pocket `v1.2.0` — 魔法典籍 × 液态玻璃 SillyTavern 独立移动客户端
+# ST Pocket `v1.2.1` — 魔法典籍 × 液态玻璃 SillyTavern 独立移动客户端
 
 > **无需连接电脑**的轻量级 Flutter 双端（Android / iOS）角色扮演与文字冒险客户端，原生兼容 SillyTavern 角色卡、世界书、预设与正则规则，支持整机 ZIP 备份恢复与 GitHub Actions 一键自动打包更新。
 
@@ -69,6 +69,11 @@
 ---
 
 ## 更新日志
+
+### v1.2.1
+- 优化：大幅降低手机发热与耗电——魔法书背景默认改为静态零重绘（静置看字 GPU 占用归零），并在「设置 → 魔法典籍主题色」提供「背景微动效」与「悬浮栏毛玻璃模糊」双省电开关
+- 优化：移除聊天气泡、快捷回复胶囊与长列表卡片的逐项 `BackdropFilter` 实时高斯模糊，改用零 GPU 开销的深透渐变玻璃拟态（保留 1px 鎏金描边与层次感，滚动更丝滑、续航大幅提升）
+- 优化：API 流式回复改为 65ms 批量节流合并刷新，并缓存会话 Token 汇总、为历史消息气泡添加 `RepaintBoundary` 与正则/思维链解析记忆化，显著降低生成期间 CPU 占用
 
 ### v1.2.0
 - 新增：云端 API + 本地 GGUF 离线双引擎（基于 `llamadart` / `llama.cpp`，支持 iOS Metal / Android Vulkan，内置 Qwen3-4B / Qwen3-1.7B / Gemma-3-4B 国内镜像断点续传下载与本地 `.gguf` 导入）

@@ -9,11 +9,13 @@ import '../theme/magic_theme.dart';
 class MagicBookBackground extends StatefulWidget {
   final MagicThemeSpec theme;
   final Widget child;
+  final bool animate;
 
   const MagicBookBackground({
     super.key,
     required this.theme,
     required this.child,
+    this.animate = false,
   });
 
   @override
@@ -30,7 +32,22 @@ class _MagicBookBackgroundState extends State<MagicBookBackground>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 48),
-    )..repeat();
+    );
+    if (widget.animate) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MagicBookBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.animate != oldWidget.animate) {
+      if (widget.animate) {
+        _controller.repeat();
+      } else {
+        _controller.stop();
+      }
+    }
   }
 
   @override
@@ -73,18 +90,25 @@ class _MagicBookBackgroundState extends State<MagicBookBackground>
               ),
             ),
           ),
-          // 魔法书上下对称花纹、四角卷草与缓慢旋转星象魔法阵
+          // 魔法书上下对称花纹、四角卷草与星象魔法阵（默认静态零重绘，开启微动效后慢速旋转）
           IgnorePointer(
             child: RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: _controller,
-                builder: (_, _) => CustomPaint(
-                  painter: _MagicBookPainter(
-                    theme: t,
-                    progress: _controller.value,
-                  ),
-                ),
-              ),
+              child: widget.animate
+                  ? AnimatedBuilder(
+                      animation: _controller,
+                      builder: (_, _) => CustomPaint(
+                        painter: _MagicBookPainter(
+                          theme: t,
+                          progress: _controller.value,
+                        ),
+                      ),
+                    )
+                  : CustomPaint(
+                      painter: _MagicBookPainter(
+                        theme: t,
+                        progress: 0.0,
+                      ),
+                    ),
             ),
           ),
           widget.child,
